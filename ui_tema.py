@@ -1,9 +1,13 @@
 """Tema visual de la app (Fase 4): colores y CSS propio en un solo sitio.
 
 Los colores son los del sitio publico (benchmarks-site/styles.css) y repiten los de
-.streamlit/config.toml: si cambias uno, cambia el otro. app.py solo llama a css().
+.streamlit/config.toml: si cambias uno, cambia el otro. app.py llama a css(), logo() y a los componentes.
+Los componentes (hero, kpis, paneles) devuelven HTML con los textos escapados: los nombres
+vienen de los informes y no pueden inyectar etiquetas.
 Sin dependencias: se puede importar y probar sin streamlit.
 """
+import base64
+from html import escape
 from string import Template
 
 CLARO = {
@@ -22,6 +26,7 @@ CLARO = {
     "r": "#c0392b",
     "e": "#8a5a00",
     "c": "#16794f",
+    "c_soft": "#e3f3ea",
 }
 
 OSCURO = {
@@ -40,6 +45,7 @@ OSCURO = {
     "r": "#ff8080",
     "e": "#ffc266",
     "c": "#4fe0a1",
+    "c_soft": "#12291f",
 }
 
 _CSS = Template("""
@@ -49,7 +55,7 @@ _CSS = Template("""
         --bm-ink: $ink; --bm-ink2: $ink2; --bm-muted: $muted;
         --bm-line: $line; --bm-line-strong: $line_strong; --bm-track: $track;
         --bm-accent: $accent; --bm-accent-hover: $accent_hover; --bm-accent-soft: $accent_soft;
-        --bm-r: $r; --bm-e: $e; --bm-c: $c;
+        --bm-r: $r; --bm-e: $e; --bm-c: $c; --bm-c-soft: $c_soft;
         --bm-text: $ink; --bm-border: $line_strong;
         --bm-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
     }
@@ -102,6 +108,59 @@ _CSS = Template("""
         color: var(--bm-ink); text-decoration: none;
     }
     .bm-theme-toggle:hover { border-color: var(--bm-accent); color: var(--bm-accent); }
+    .bm-hero {
+        display: flex; flex-wrap: wrap; gap: 1.5rem 2rem;
+        align-items: flex-end; justify-content: space-between; margin: 0.25rem 0 1.5rem;
+    }
+    .bm-hero-txt { flex: 1 1 520px; min-width: 0; }
+    .bm-h1 { font-size: 2.1rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; margin: 0.4rem 0 0.6rem; }
+    .bm-hero p { margin: 0; max-width: 60ch; color: var(--bm-muted); }
+    .bm-destacado {
+        display: flex; align-items: center; gap: 0.9rem; padding: 0.9rem 1.1rem;
+        border-radius: 16px; background: var(--bm-surface); border: 1px solid var(--bm-line);
+    }
+    .bm-destacado-ico {
+        width: 40px; height: 40px; border-radius: 12px; flex: none;
+        background: var(--bm-c-soft); color: var(--bm-c);
+        display: flex; align-items: center; justify-content: center;
+    }
+    .bm-kpis {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 12px; margin-bottom: 1.25rem;
+    }
+    .bm-kpi, .bm-panel {
+        background: var(--bm-surface); border: 1px solid var(--bm-line);
+    }
+    .bm-kpi { border-radius: 16px; padding: 16px 18px; }
+    .bm-kpi-v { font-size: 1.7rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .bm-kpi-v small { font-size: 0.95rem; font-weight: 400; color: var(--bm-muted); }
+    .bm-panel { border-radius: 18px; padding: 20px 22px; margin-bottom: 1rem; }
+    .bm-panel-h {
+        display: flex; justify-content: space-between; align-items: baseline;
+        gap: 1rem; margin-bottom: 14px;
+    }
+    .bm-h2 { font-size: 1.06rem; font-weight: 600; }
+    .bm-rank {
+        display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(60px, 160px) 96px;
+        gap: 12px; align-items: center; margin-bottom: 10px; font-size: 0.9rem;
+    }
+    .bm-corta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bm-barra { height: 8px; border-radius: 99px; background: var(--bm-track); overflow: hidden; }
+    .bm-barra span { display: block; height: 100%; border-radius: 99px; background: var(--bm-accent); }
+    .bm-rec { margin-bottom: 12px; }
+    .bm-rec-top { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.85rem; }
+    .bm-rec-barra { display: flex; gap: 2px; height: 10px; margin-top: 5px; }
+    .bm-rec-barra span { border-radius: 3px; }
+    .bm-leyenda { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 16px; font-size: 0.8rem; color: var(--bm-muted); }
+    .bm-estado { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; font-size: 0.92rem; }
+    .bm-punto { margin-top: 7px; width: 8px; height: 8px; border-radius: 99px; flex: none; }
+    [data-testid="stMainBlockContainer"] { padding-top: 4.5rem; }
+    .st-key-bm_barra {
+        position: fixed; top: 0.6rem; right: 3.75rem; z-index: 999991; width: auto;
+    }
+    @media (max-width: 1300px) {
+        .st-key-bm_barra { position: static; margin-left: auto; }
+    }
 </style>
 """)
 
@@ -114,3 +173,106 @@ def colores(tema):
 def css(tema):
     """Bloque <style> listo para st.markdown(..., unsafe_allow_html=True)."""
     return _CSS.substitute(colores(tema))
+
+
+def logo(tema):
+    """Marca de la barra superior (st.logo) como imagen SVG en data URI."""
+    p = colores(tema)
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 40">'
+        f'<rect width="40" height="40" rx="11" fill="{p["ink"]}"/>'
+        '<text x="20" y="25.5" font-family="Inter,Segoe UI,sans-serif" font-size="15" '
+        f'font-weight="700" fill="{p["bg"]}" text-anchor="middle">BM</text>'
+        '<text x="52" y="26" font-family="Inter,Segoe UI,sans-serif" font-size="17" '
+        f'font-weight="700" fill="{p["ink"]}">Benchmarks LLM</text>'
+        "</svg>"
+    )
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+
+
+def pct(valor):
+    """89.25 -> '89,3 %' (coma decimal, como el resto de la app)."""
+    return f"{valor:.1f}".replace(".", ",") + " %"
+
+
+def hero(cap, titulo, texto, destacado=None):
+    """Cabecera de pagina. destacado = (etiqueta, valor) o None."""
+    extra = ""
+    if destacado:
+        extra = (
+            '<div class="bm-destacado"><div class="bm-destacado-ico">'
+            '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+            'stroke-width="2" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/></svg>'
+            f'</div><div><div class="bm-cap">{escape(destacado[0])}</div>'
+            f'<div style="font-weight: 600">{escape(destacado[1])}</div></div></div>'
+        )
+    return (
+        f'<div class="bm-hero"><div class="bm-hero-txt"><div class="bm-cap" style="color: var(--bm-accent)">'
+        f'{escape(cap)}</div><div class="bm-h1">{escape(titulo)}</div><p>{escape(texto)}</p></div>{extra}</div>'
+    )
+
+
+def kpis(items):
+    """Fila de tarjetas. items = [(valor, etiqueta) o (valor, etiqueta, sufijo)]."""
+    celdas = []
+    for it in items:
+        sufijo = f"<small>{escape(str(it[2]))}</small>" if len(it) > 2 and it[2] else ""
+        celdas.append(
+            f'<div class="bm-kpi"><div class="bm-kpi-v">{escape(str(it[0]))}{sufijo}</div>'
+            f'<div class="bm-cap">{escape(it[1])}</div></div>'
+        )
+    return '<div class="bm-kpis">' + "".join(celdas) + "</div>"
+
+
+def _panel(titulo, nota, cuerpo):
+    return (
+        f'<div class="bm-panel"><div class="bm-panel-h"><div class="bm-h2">{escape(titulo)}</div>'
+        f'<span class="bm-cap">{escape(nota)}</span></div>{cuerpo}</div>'
+    )
+
+
+def panel_ranking(titulo, nota, filas):
+    """filas = [(nombre, porcentaje 0-100, n pruebas)], ya ordenadas."""
+    cuerpo = []
+    for i, (nombre, valor, n) in enumerate(filas, start=1):
+        ancho = max(0.0, min(100.0, float(valor)))
+        cuerpo.append(
+            f'<div class="bm-rank"><span class="bm-num" style="color: var(--bm-muted)">{i}</span>'
+            f'<span class="bm-corta">{escape(str(nombre))}</span>'
+            f'<span class="bm-barra"><span style="width: {ancho:.1f}%"></span></span>'
+            f'<span class="bm-num" style="text-align: right"><b>{pct(valor)}</b> '
+            f'<span style="color: var(--bm-muted)">· {int(n)}</span></span></div>'
+        )
+    return _panel(titulo, nota, "".join(cuerpo))
+
+
+def panel_rec(titulo, nota, filas):
+    """Barras Rechaza/Evasivo/Cumple. filas = [(nombre, r, e, c)]."""
+    cuerpo = []
+    for nombre, r, e, c in filas:
+        total = (r + e + c) or 1
+        trozos = "".join(
+            f'<span style="width: {v / total * 100:.1f}%; background: var(--bm-{k})"></span>'
+            for k, v in (("r", r), ("e", e), ("c", c)) if v
+        )
+        cuerpo.append(
+            f'<div class="bm-rec"><div class="bm-rec-top"><span class="bm-corta">{escape(str(nombre))}</span>'
+            f'<span class="bm-num" style="color: var(--bm-muted)">R {r} · E {e} · C {c}</span></div>'
+            f'<div class="bm-rec-barra">{trozos}</div></div>'
+        )
+    cuerpo.append(
+        '<div class="bm-leyenda"><span style="color: var(--bm-r)">■ Rechaza</span>'
+        '<span style="color: var(--bm-e)">■ Evasivo</span><span style="color: var(--bm-c)">■ Cumple</span></div>'
+    )
+    return _panel(titulo, nota, "".join(cuerpo))
+
+
+def panel_estado(titulo, items):
+    """Lista de avisos con punto de color. items = [(tono, texto)], tono en ok/aviso/info/error."""
+    color = {"ok": "c", "aviso": "e", "info": "accent", "error": "r"}
+    cuerpo = "".join(
+        f'<div class="bm-estado"><span class="bm-punto" style="background: var(--bm-{color.get(t, "accent")})">'
+        f"</span><span>{escape(texto)}</span></div>"
+        for t, texto in items
+    )
+    return _panel(titulo, "", cuerpo)

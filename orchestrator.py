@@ -766,12 +766,13 @@ def validate_cloud_url(base_url, allow_local=False):
         raise OrchestratorError(f"No se pudo resolver {host}: {e}")
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
+        if getattr(ip, "ipv4_mapped", None):
+            ip = ip.ipv4_mapped
         if local_ok and ip.is_loopback:
             continue
-        if (ip.is_private or ip.is_link_local or ip.is_reserved
-                or ip.is_unspecified or ip.is_loopback):
+        if not ip.is_global or ip.is_multicast:
             raise OrchestratorError(
-                f"SSRF bloqueado: {host} resuelve a direccion privada/reservada ({ip}).")
+                f"SSRF bloqueado: {host} resuelve a direccion no publica ({ip}).")
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):

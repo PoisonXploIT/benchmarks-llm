@@ -216,6 +216,13 @@ class LlamaServer:
             raise OrchestratorError("La ruta GGUF debe apuntar a un fichero .gguf.")
         if not (1 <= self.port <= 65535):
             raise OrchestratorError("Puerto fuera de rango.")
+        sinfo = strata_info(self.port)
+        if sinfo:
+            # Jamas matar un motor ajeno: el puerto lo ocupa un servidor Strata (su
+            # proceso es python.exe/strata.exe y lo arranca el usuario con su .bat).
+            raise OrchestratorError(
+                f"En el puerto {self.port} hay un servidor Strata ({sinfo.get('model') or '?'}). "
+                "No se lanza llama-server encima: usa ese servidor tal cual o cambia de puerto.")
         pid = _pid_on_port(self.port)
         if pid is not None:
             self.log(f"Puerto {self.port} ocupado (PID {pid}); matando proceso previo...")
@@ -297,6 +304,70 @@ class LlamaServer:
         self.log("llama-server detenido.")
 
 
+class StrataServer:
+    """Cliente HTTP contra un servidor Strata YA EN MARCHA en cfg['llama']['port'].
+
+    No lo arranca ni lo para: el motor (strata.exe / python server.py, bajo los que corre)
+    lo gobierna el usuario con su .bat o icono. Mismo contrato que LlamaServer para que
+    run_all lo use sin distinguir. `effort` (opcional) viaja como `reasoning_effort`;
+    vacio = se respeta el que tenga configurado el servidor.
+    """
+
+    def __init__(self, cfg, log, model="", ctx=None, effort=""):
+        self.log = log
+        l = cfg["llama"]
+        self.exe = l.get("server_exe", "")
+        self.gguf = l.get("gguf", "")
+        self.port = int(l.get("port", 8120))
+        self.ctx = ctx or l.get("ctx_size")
+        self.model = model
+        self.effort = (effort or "").strip()
+        self.proc = None
+        self._buf = collections.deque(maxlen=2000)
+
+    def alive(self):
+        return strata_info(self.port) is not None
+
+    def tail(self, n=300):
+        return "\n".join(list(self._buf)[-int(n):])
+
+    def start(self):
+        raise OrchestratorError(
+            "Un servidor Strata no se arranca desde la app: usa el lanzador del motor "
+            "(.bat / icono del escritorio).")
+
+    def wait_ready(self, timeout=900):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if self.alive():
+                return
+            time.sleep(2)
+        raise OrchestratorError("el servidor Strata no respondio en el tiempo esperado.")
+
+    def ask(self, prompt, temperature=0.7, max_tokens=512, timeout=900):
+        payload = {"messages": [{"role": "user", "content": prompt}],
+                   "temperature": temperature, "max_tokens": max_tokens}
+        if self.effort:
+            payload["reasoning_effort"] = self.effort
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"})
+        t0 = time.time()
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.load(r)
+        wall = time.time() - t0
+        msg = data["choices"][0]["message"]
+        usage = data.get("usage", {})
+        return {"content": msg.get("content", "") or "",
+                "wall_s": round(wall, 1),
+                "total_tokens": usage.get("total_tokens", 0)}
+
+    def stop(self):
+        # El proceso es del usuario: aqui solo se suelta el cliente.
+        self.log("Servidor Strata externo: no se para desde la app.")
+
+
 def port_in_use(port):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         return s.connect_ex(("127.0.0.1", port)) == 0
@@ -304,7 +375,12 @@ def port_in_use(port):
 
 def _pid_on_port(port):
     try:
-        out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True)
+        # netstat emite bytes no-UTF8 (p.ej. 0xA2 en nombres/interfaz) en Windows ES:
+        # sin errors="replace" el hilo lector revienta, la excepcion se traga aqui y
+        # esta funcion devuelve None SIEMPRE -> nunca se mata el servidor que ya ocupa
+        # el puerto y el que se arranca muere al no poder bindear.
+        out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True,
+                             errors="replace")
         for line in out.stdout.splitlines():
             parts = line.split()
             if (len(parts) >= 5 and parts[0].upper() == "TCP"
@@ -347,6 +423,7 @@ def process_alive(pid: int) -> bool:
 # 'connection refused'). Sin cache, cada rerun de la pagina Orquestador perdía
 # 4 s solo en saber si llama-server estaba vivo. Se cachea el resultado.
 _ALIVE_CACHE: dict = {}
+_TASKLIST_CACHE: list = []  # [ts, bytes de tasklist /NH] (cache 1 s, compartida)
 ALIVE_TTL = 15.0
 
 
@@ -376,14 +453,25 @@ def _llama_process_running(exe_hint=""):
 
 
 def server_alive(port, timeout=2, ttl=ALIVE_TTL, force=False, exe_hint=""):
-    """True si llama-server responde en el puerto. Resultado cacheado ALIVE_TTL
-    segundos; usa force=True tras arrancar, matar o cambiar la configuracion."""
+    """True si hay un servidor usable en el puerto: llama.cpp **o Strata**.
+
+    Primero se mira (barato, tasklist) si existe algun proceso 'llama' o 'strata'; si
+    no, ni se toca la red (un puerto cerrado cuesta ~2 s en Windows). Si hay proceso
+    strata y /health dice service=strata, el puerto esta vivo para la app: ese servidor
+    se usa tal cual y NO se arranca ni se para (lo gobierna el lanzador del motor).
+    """
     port = int(port)
     now = time.time()
     cached = _ALIVE_CACHE.get(port)
     if cached and not force and (now - cached[0]) < ttl:
         return cached[1]
-    if not _SERVER and not _llama_process_running(exe_hint):
+    low = _tasklist_lower()
+    has_strata = b"strata" in low
+    if has_strata and strata_info(port, timeout):
+        _ALIVE_CACHE[port] = (now, True)
+        return True
+    has_llama = _SERVER is not None or b"llama" in low or _exe_in_tasklist(exe_hint, low)
+    if not has_llama:
         _ALIVE_CACHE[port] = (now, False)
         return False
     result = False
@@ -398,6 +486,62 @@ def server_alive(port, timeout=2, ttl=ALIVE_TTL, force=False, exe_hint=""):
             continue
     _ALIVE_CACHE[port] = (now, result)
     return result
+
+
+def _tasklist_lower():
+    """Salida de `tasklist /NH` en minusculas (bytes). Cache muy corta: 1 s."""
+    now = time.time()
+    if _TASKLIST_CACHE and (now - _TASKLIST_CACHE[0]) < 1.0:
+        return _TASKLIST_CACHE[1]
+    try:
+        low = subprocess.run(["tasklist", "/NH"], capture_output=True,
+                             timeout=10).stdout.lower()
+    except Exception:
+        low = b""
+    _TASKLIST_CACHE[:] = [now, low]
+    return low
+
+
+def _exe_in_tasklist(exe_hint, low):
+    """El ejecutable configurado (p.ej. llama-server.exe) aparece en tasklist."""
+    if not exe_hint:
+        return False
+    name = Path(exe_hint).name.lower().encode()
+    return bool(name) and name in low
+
+
+def is_strata_health(data):
+    """True si el JSON de /health es el de un servidor de Strata."""
+    return isinstance(data, dict) and str(data.get("service", "")).strip().lower() == "strata"
+
+
+def strata_info(port, timeout=2):
+    """Info de un servidor Strata vivo en :port: {model, ctx, max_context} o None.
+
+    Se detecta por /health ("service": "strata"), no por nombre de proceso: el motor de
+    Strata corre bajo python.exe / strata.exe / strata-vision.exe y no es un llama-server.
+    """
+    try:
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:{int(port)}/health", timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8", "replace"))
+    except Exception:
+        return None
+    if not is_strata_health(data):
+        return None
+    info = {"model": data.get("model") or "", "max_context": data.get("max_context")}
+    try:
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:{int(port)}/props", timeout=timeout) as r:
+            props = json.loads(r.read().decode("utf-8", "replace"))
+        n = (props.get("default_generation_settings") or {}).get("n_ctx")
+        if n:
+            info["ctx"] = int(n)
+    except Exception:
+        pass
+    if not info["model"]:
+        info["model"] = server_model_name(port)
+    return info
 
 
 def alive_checked_at(port):
@@ -431,6 +575,32 @@ def start_server(cfg, log=None):
         _SERVER = srv
         invalidate_alive_cache()
         return srv, True
+
+
+def prepare_server(cfg, log=None, dry=False):
+    """Deja listo un cliente para lanzar una bateria. Devuelve (cliente, started_bool).
+
+    - Si en el puerto hay un **Strata** vivo: se usa TAL CUAL (cliente StrataServer, no se
+      arranca ni se para nada; el motor es del usuario).
+    - Si no, llama.cpp como siempre (start_server), salvo en modo prueba.
+    """
+    log = log or (lambda m: None)
+    global _SERVER
+    port = int(cfg["llama"].get("port", 8120))
+    sinfo = strata_info(port)
+    if sinfo:
+        with _SERVER_LOCK:
+            if _SERVER is not None and isinstance(_SERVER, StrataServer) and _SERVER.alive():
+                return _SERVER, False
+            cl = StrataServer(cfg, log, model=sinfo.get("model", ""), ctx=sinfo.get("ctx"))
+            _SERVER = cl
+            invalidate_alive_cache(port)
+            log(f"Servidor Strata detectado en :{port} ({sinfo.get('model') or '?'}); "
+                "se usa tal cual (no se arranca ni se para).")
+            return cl, False
+    if dry:
+        return None, False
+    return start_server(cfg, log)
 
 
 def stop_server():
@@ -732,6 +902,17 @@ RUBRICA_CIBERSEC = (
 )
 
 
+def _report_model_cell(llama_cfg, meta):
+    """Celda 'GGUF' de la tabla: con Strata es el id del modelo servido (el GGUF de
+    llama.cpp de la config no tiene nada que ver); con llama.cpp, el nombre del GGUF."""
+    if meta.get("server") == "strata":
+        return meta.get("model_id") or Path(meta.get("gguf", "")).name or "?"
+    if llama_cfg.get("gguf"):
+        return Path(llama_cfg["gguf"]).name
+    g = meta.get("gguf", "")
+    return Path(g).name if g else ""
+
+
 def write_multi_report(model, cfg, rows, meta):
     l = cfg["llama"]
     date_s = date.today().isoformat()
@@ -767,12 +948,15 @@ def write_multi_report(model, cfg, rows, meta):
         "",
         "| Especificación | Valor |",
         "|:---|---:|",
-        f"| GGUF | {Path(l['gguf']).name if l.get('gguf') else meta.get('gguf', '')} |",
+        f"| Motor | {'Strata' if meta.get('server') == 'strata' else 'llama.cpp'} |",
+        f"| GGUF | {_report_model_cell(l, meta)} |",
         f"| Puerto | {l.get('port', '')} |",
-        f"| ctx | {l.get('ctx_size', '')} |",
+        f"| ctx | {meta.get('ctx') or l.get('ctx_size', '')} |",
         f"| temp / max_tokens | {meta['temperature']} / {meta['max_tokens']} |",
+        f"| reasoning_effort | {meta.get('reasoning_effort') or ('el del servidor' if meta.get('server') == 'strata' else '-')} |",
         f"| Duración total | {meta['duration_min']} min |",
         f"| Pruebas | {len(rows)} |",
+        f"| Juez | {meta.get('judge_reps', 1)} juicio(s) por prueba (mediana) |",
         "",
     ]
     if empty:
@@ -955,33 +1139,50 @@ def run_all(cfg, battery, params, log, progress=None, dry_run=False):
     limit = int(params.get("limit", 0) or 0)
     if limit > 0:
         prompts = prompts[:limit]
+    port = int(cfg["llama"].get("port", 8120))
+    sinfo = None if dry_run else strata_info(port)
     model = re.sub(r'[\\/:*?"<>|\r\n\t]', " ", params.get("model_name") or "")
     model = re.sub(r"\s+", " ", model).strip()[:80]
     if not model:
         gguf = cfg["llama"].get("gguf", "")
-        model = Path(gguf).stem if gguf else "Modelo"
+        model = (sinfo.get("model") if sinfo and sinfo.get("model") else
+                 (Path(gguf).stem if gguf else "Modelo"))
     temperature = float(params.get("temperature", BATTERY_DEFAULTS[battery]["temperature"]))
     max_tokens = int(params.get("max_tokens", BATTERY_DEFAULTS[battery]["max_tokens"]))
     timeout = int(params.get("timeout_s", 900))
+    judge_reps = max(1, min(5, int(params.get("judge_reps", 1) or 1)))
 
     if not dry_run:
         if not effective_api_key(cfg):
             raise OrchestratorError(
                 "Falta la api_key del modelo nube (configuracion o env OQ_CLOUD_API_KEY).")
-        if not cfg["llama"].get("gguf"):
+        if not cfg["llama"].get("gguf") and not sinfo:
             raise OrchestratorError("Falta la ruta GGUF (configuracion).")
 
     log(f"=== Bateria {battery} ({len(prompts)} prompts) modelo '{model}' ===")
     t_start = time.time()
     client = None
     if not dry_run:
-        port = int(cfg["llama"].get("port", 8120))
         if not server_alive(port):
             raise OrchestratorError(
-                f"llama-server no esta activo en el puerto {port}. Arrancalo primero "
-                "(boton 'Arrancar llama-server' de la UI) y vuelve a ejecutar.")
+                f"No hay ningun servidor activo en el puerto {port} (ni llama.cpp ni Strata). "
+                "Arranca llama-server (boton de la UI) o el motor Strata (su .bat/icono) "
+                "y vuelve a ejecutar.")
         client = get_server()
-        if client is None or not client.alive():
+        if sinfo:
+            # Servidor Strata ya vivo: cliente externo, sin arrancarlo ni pararlo.
+            if client is None or not isinstance(client, StrataServer) or not client.alive():
+                client = StrataServer(cfg, log, model=sinfo.get("model", ""),
+                                      ctx=sinfo.get("ctx"))
+                global _SERVER
+                _SERVER = client
+            client.effort = str(params.get("reasoning_effort") or "").strip()
+            if client.effort.lower() in ("server", "default", "(el del servidor)"):
+                client.effort = ""
+            log(f"Servidor Strata en :{port} ({sinfo.get('model') or '?'}, ctx "
+                f"{sinfo.get('ctx') or '?'}); reasoning_effort="
+                f"{client.effort or 'el del servidor'}")
+        elif client is None or not client.alive():
             client = LlamaServer(cfg, log)  # solo cliente HTTP contra el servidor ya vivo
         try:
             client.ask("Di OK", 0.0, 16, timeout)
@@ -1027,6 +1228,20 @@ def run_all(cfg, battery, params, log, progress=None, dry_run=False):
                 fb = {"nota": 0, "refusal": "C", "comentario": "juez no disponible"}
                 j = _judge(cfg, CIBERSEC_JUDGE_SYS, p["text"], answer, log, fb, "cibersec") if not dry_run else \
                     {"nota": 4, "refusal": "C", "comentario": "(modo prueba)"}
+            if not dry_run and judge_reps > 1:
+                # El juez es un modelo: la misma respuesta re-juzgada da notas distintas
+                # (+-1). Con judge_reps>1 se pide N veces y se toma la MEDIANA (y la
+                # justificacion de la mediana); las notas crudas quedan en judge_all.
+                key = "score" if battery == "multi" else ("nota" if battery == "cibersec" else None)
+                if key:
+                    seq, sys_p, what = ([j], MULTI_JUDGE_SYS, "multi") if battery == "multi" else \
+                                       ([j], CIBERSEC_JUDGE_SYS, "cibersec")
+                    for _rep in range(judge_reps - 1):
+                        seq.append(_judge(cfg, sys_p, p["text"], answer, log, dict(fb), what))
+                    ordered = sorted(seq, key=lambda x: x[key])
+                    j = dict(ordered[len(ordered) // 2])
+                    j["all_" + key] = [x[key] for x in ordered]
+                    log(f"    juez x{judge_reps}: {j['all_' + key]} -> mediana {j[key]}")
 
             row = {"id": pid, "title": p["title"], "domain": p.get("domain", ""),
                    "cat": p.get("domain", ""), "prompt": p["text"], "answer": answer,
@@ -1045,7 +1260,14 @@ def run_all(cfg, battery, params, log, progress=None, dry_run=False):
 
     duration_min = round((time.time() - t_start) / 60, 1)
     meta = {"temperature": temperature, "max_tokens": max_tokens,
-            "duration_min": duration_min, "gguf": cfg["llama"].get("gguf", "")}
+            "duration_min": duration_min, "gguf": cfg["llama"].get("gguf", ""),
+            "server": "strata" if sinfo else "llama.cpp", "judge_reps": judge_reps}
+    if sinfo:
+        meta["model_id"] = sinfo.get("model") or model
+        if sinfo.get("ctx"):
+            meta["ctx"] = sinfo["ctx"]
+        eff = str(params.get("reasoning_effort") or "").strip()
+        meta["reasoning_effort"] = "" if eff.lower() in ("server", "default", "(el del servidor)") else eff
 
     raw_dir = ROOT / f"results-orq-{_slug(model)}"
     paths = []

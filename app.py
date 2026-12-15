@@ -519,9 +519,11 @@ def page_orquestador():
 
     st.title("Orquestador")
     st.caption(
-        "Arranca llama-server, lanza la bateria elegida contra el modelo local, un modelo nube "
-        "(cualquier endpoint OpenAI-compatible) juzga cada respuesta y redacta el informe "
-        "Markdown en la raiz de datos. El dashboard lo recoge al recargar."
+        "Arranca llama-server (o usa tal cual un servidor Strata que ya este escuchando en el "
+        "puerto), lanza la bateria elegida contra el modelo local, un modelo nube (cualquier "
+        "endpoint OpenAI-compatible) juzga cada respuesta y redacta el informe Markdown en la "
+        "raiz de datos. El dashboard lo recoge al recargar. Con Strata no se arranca ni se para "
+        "el motor: eso lo hace su .bat/icono."
     )
 
     cfg = orchestrator.load_config()
@@ -534,6 +536,7 @@ def page_orquestador():
     with st.container(border=True):
         st.subheader("1. Estado del servidor")
         port = int(st.session_state.get("oq_port", l_cfg.get("port", 8120)))
+        sinfo = orchestrator.strata_info(port)
         alive = orchestrator.server_alive(port, exe_hint=l_cfg.get("server_exe", ""))
         managed = orchestrator.get_server()
         loading = (not alive) and managed is not None and managed.alive()
@@ -542,24 +545,33 @@ def page_orquestador():
 
         col_state, col_start, col_kill = st.columns([3, 1, 1])
         with col_state:
-            if alive:
+            if sinfo:
+                st.success(f"Servidor Strata ACTIVO en :{port} - modelo `{sinfo.get('model') or '?'}`"
+                           + (f" (ctx {sinfo['ctx']})" if sinfo.get("ctx") else ""))
+                st.caption("Se usa tal cual: la app NO lo arranca ni lo para. Lo gobierna el "
+                           "lanzador del motor (.bat / icono del escritorio). La bateria se lanza "
+                           "contra el igual que contra un llama-server.")
+            elif alive:
                 model_live = orchestrator.server_model_name(port)
                 st.success(f"llama-server ACTIVO en :{port}" +
                            (f" - modelo `{model_live}`" if model_live else ""))
             elif loading:
                 st.info("Cargando llama-server... (ver log en vivo, apartado 5)")
             else:
-                st.warning(f"llama-server INACTIVO en :{port}")
+                st.warning(f"Sin servidor activo en :{port}")
             gguf_cur = l_cfg.get("gguf", "")
-            st.caption(f"GGUF configurado: `{Path(gguf_cur).name if gguf_cur else '(sin GGUF)'}`")
+            st.caption(("GGUF de llama.cpp (no se usa con Strata): " if sinfo else "GGUF configurado: ")
+                       + f"`{Path(gguf_cur).name if gguf_cur else '(sin GGUF)'}`")
             checked = orchestrator.alive_checked_at(port)
             if checked:
                 st.caption(f"Comprobado hace {int(time.time() - checked)} s "
                            f"(cache {int(orchestrator.ALIVE_TTL)} s: comprobar un puerto cerrado "
                            "cuesta ~2 s en Windows).")
         with col_start:
-            start_now = st.button("Arrancar llama-server",
-                                  help="Levanta llama-server con el GGUF y el puerto guardados en la configuracion")
+            start_now = st.button("Arrancar llama-server", disabled=bool(sinfo),
+                                  help=("Hay un servidor Strata en este puerto: no se lanza llama-server encima"
+                                        if sinfo else
+                                        "Levanta llama-server con el GGUF y el puerto guardados en la configuracion"))
         with col_kill:
             kill_all = st.button("Matar todos los procesos (liberar GPU)",
                                  help="Termina TODOS los procesos llama.cpp del sistema, no solo los de "
@@ -579,7 +591,19 @@ def page_orquestador():
     maxtok = colB.number_input("max_tokens", 512, 65536, step=512, value=int(d["max_tokens"]), key="oq_maxtok")
     timeout = colC.number_input("Timeout/prompt (s)", 120, 7200, step=60, value=900, key="oq_timeout")
     limit = colD.number_input("Limitar a N prompts (0 = todos)", 0, 200, value=0, key="oq_limit")
-    model_name = st.text_input("Nombre del modelo (titulo del informe)", value="", key="oq_modelname")
+    model_name = st.text_input("Nombre del modelo (titulo del informe)",
+                               value=(sinfo.get("model", "") if sinfo else ""), key="oq_modelname")
+    colE, colF = st.columns(2)
+    effort_opts = ["(el del servidor)", "low", "high", "xhigh", "off"]
+    effort_sel = colE.selectbox(
+        "reasoning_effort (solo Strata; llama.cpp no lo usa)", effort_opts, key="oq_effort",
+        help="Pensamiento que se le pide al servidor Strata en cada prompt. '(el del servidor)' no "
+             "envia nada (queda el del motor); low piensa menos (mas rapido y mas corto); off lo apaga.")
+    judge_reps = colF.number_input(
+        "Juicios por prueba (mediana)", 1, 5, value=1, step=1, key="oq_judgereps",
+        help="El juez es un modelo y la misma respuesta puede recibir 1 punto mas o menos. Con 3 se "
+             "juzga cada respuesta tres veces y el informe se queda con la mediana (mas estable; "
+             "triplica las llamadas al juez nube, no las del modelo local).")
     dry = st.checkbox("Modo prueba (sin llama-server ni nube; verifica el pipeline sin escribir ficheros)",
                       key="oq_dry")
 
@@ -628,13 +652,15 @@ def page_orquestador():
                 st.info(f"Sin .gguf en {l_cfg.get('gguf_dir', '')}")
 
         if st.button("Guardar configuracion"):
-            new_cfg = {
-                "cloud": {"base_url": base_url, "api_key": api_key or c_cfg.get("api_key", ""),
-                          "model": cloud_model},
-                "llama": {"server_exe": exe, "gguf": gguf, "port": int(port_in),
-                          "ctx_size": int(ctx), "extra_args": extra,
-                          "gguf_dir": gguf_dir},
-            }
+            # save_config escribe el dict ENTERO: si construimos uno nuevo solo con
+            # cloud+llama, desaparecen site_repo (rompe /publicar) y data_root
+            # (manda los informes a app/data en vez del vault). Se parte de lo que ya hay.
+            new_cfg = orchestrator.load_config()
+            new_cfg["cloud"] = {"base_url": base_url, "api_key": api_key or c_cfg.get("api_key", ""),
+                                "model": cloud_model}
+            new_cfg["llama"] = {"server_exe": exe, "gguf": gguf, "port": int(port_in),
+                                "ctx_size": int(ctx), "extra_args": extra,
+                                "gguf_dir": gguf_dir}
             orchestrator.save_config(new_cfg)
             st.rerun()
 
@@ -670,7 +696,9 @@ def page_orquestador():
 
     params = {"temperature": float(temp), "max_tokens": int(maxtok),
               "timeout_s": int(timeout), "limit": int(limit),
-              "model_name": model_name}
+              "model_name": model_name,
+              "reasoning_effort": "" if effort_sel.startswith("(") else effort_sel,
+              "judge_reps": int(judge_reps)}
 
     if st.button("Ejecutar", type="primary"):
         try:
@@ -682,7 +710,7 @@ def page_orquestador():
             st.error(str(e))
 
     if st.session_state.oq_pending and not alive:
-        st.warning(f"llama-server no esta activo en :{port}. ¿Arrancar ahora?")
+        st.warning(f"No hay servidor activo en :{port} (ni llama.cpp ni Strata). ¿Arrancar llama-server ahora?")
         c_ok, c_no = st.columns(2)
         with c_ok:
             go = st.button("Arrancar llama-server y ejecutar", type="primary")
@@ -801,7 +829,8 @@ def page_orquestador():
                 height=380)
 
     with st.expander("llama-server — log en vivo (auto-refresco 2 s)", expanded=False):
-        st.caption("Salida cruda de llama.cpp. Se actualiza sola cada 2 s.")
+        st.caption("Salida cruda de llama.cpp. Se actualiza sola cada 2 s. Con un servidor Strata "
+                   "no aplica (su log es el del motor).")
         clear_log = st.button("Limpiar log (empezar de cero)")
         _live_llama_log()
         if clear_log:

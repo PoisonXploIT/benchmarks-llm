@@ -43,7 +43,8 @@ def main() -> int:
     prog(0.0)
     try:
         try:
-            srv, started = o.start_server(cfg, log=log)
+            # Strata vivo -> se usa tal cual (no se arranca ni se para); llama.cpp -> como siempre
+            srv, started = o.prepare_server(cfg, log=log, dry=a.dry)
             if started and not a.dry:
                 srv.wait_ready(timeout=1800)
         except Exception as e:  # noqa: BLE001

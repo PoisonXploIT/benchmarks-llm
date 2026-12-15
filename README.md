@@ -28,9 +28,17 @@ esquema documentado en `DATA-FORMATOS.md`.
 - **Subagentes**: resultados de ejecuciones de agentes (exitCode, duracion, stopReason).
 - **Scripts**: visor de los scripts de benchmark (`run-*.ps1`, `bench_*.py`).
 - **Orquestar**: ordenado por uso real (estado del servidor, bateria, configuracion
-  cerrada, ejecutar, progreso). Arranca `llama-server`, lanza la bateria, un juez
+  cerrada, ejecutar, progreso). Arranca `llama-server` **o usa tal cual un servidor
+  Strata que ya este escuchando en el puerto** (se detecta por `/health` con
+  `"service": "strata"`; con Strata no se arranca ni se para el motor y el boton de
+  arrancar llama-server queda desactivado para no pisarlo), lanza la bateria, un juez
   nube puntua cada respuesta y redacta el informe Markdown en la raiz de datos. Hay
   ETA, boton de parada y progreso sin subprocesos cada 2 s.
+  Opciones por ejecucion: `reasoning_effort` (solo Strata: `(el del servidor)`, `low`,
+  `high`, `xhigh`, `off`; se envia como `reasoning_effort` en cada peticion) y
+  **juicios por prueba** (1-5; con N>1 el mismo juez ve la misma respuesta N veces y
+  se guarda la mediana, porque el juez es un modelo y la misma respuesta baila +-1
+  punto). El informe anota motor, ctx real del servidor, `reasoning_effort` y N.
 - **Tema**: claro y oscuro definidos en `.streamlit/config.toml` (`[theme.light]` y
   `[theme.dark]`). Se cambia con el icono sol/luna de la cabecera (enlaza
   `?embed_options=light_theme` / `?embed_options=dark_theme`) o desde Settings > Theme.

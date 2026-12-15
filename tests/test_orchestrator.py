@@ -116,5 +116,121 @@ class TestBaterias(unittest.TestCase):
                 orchestrator.ROOT = orig
 
 
+
+class TestStrata(unittest.TestCase):
+    """Soporte de servidores Strata (attach): deteccion, cliente y no pisar el motor."""
+
+    def setUp(self):
+        orchestrator._ALIVE_CACHE.clear()
+        orchestrator._TASKLIST_CACHE[:] = []
+
+    def test_is_strata_health(self):
+        self.assertTrue(orchestrator.is_strata_health({"service": "strata", "status": "ok"}))
+        self.assertTrue(orchestrator.is_strata_health({"service": " STRATA "}))
+        self.assertFalse(orchestrator.is_strata_health({"service": "llama.cpp"}))
+        self.assertFalse(orchestrator.is_strata_health({"status": "ok"}))
+        self.assertFalse(orchestrator.is_strata_health(None))
+
+    def test_server_alive_detecta_strata_sin_procesos_llama(self):
+        orig_tl, orig_info = orchestrator._tasklist_lower, orchestrator.strata_info
+        orchestrator._tasklist_lower = lambda: b"strata.exe 1 2 3\r\nstrata-vision.exe 4 5 6\r\n"
+        orchestrator.strata_info = lambda port, timeout=2: {"model": "m", "ctx": 131072}
+        try:
+            self.assertTrue(orchestrator.server_alive(8087))
+        finally:
+            orchestrator._tasklist_lower, orchestrator.strata_info = orig_tl, orig_info
+            orchestrator._ALIVE_CACHE.clear()
+
+    def test_server_alive_sin_procesos_no_toca_la_red(self):
+        calls = []
+        orig_tl, orig_info = orchestrator._tasklist_lower, orchestrator.strata_info
+        orchestrator._tasklist_lower = lambda: b"notepad.exe 1 2 3\r\n"
+        orchestrator.strata_info = lambda port, timeout=2: calls.append(port) or {"model": "m"}
+        try:
+            self.assertFalse(orchestrator.server_alive(8099))
+            self.assertEqual(calls, [], "sin proceso llama/strata no debe sondear /health")
+        finally:
+            orchestrator._tasklist_lower, orchestrator.strata_info = orig_tl, orig_info
+            orchestrator._ALIVE_CACHE.clear()
+
+    def test_strata_server_start_prohibido(self):
+        srv = orchestrator.StrataServer({"llama": {"port": 8087}}, lambda m: None, model="m")
+        with self.assertRaises(orchestrator.OrchestratorError):
+            srv.start()
+
+    def test_strata_ask_effort_solo_si_se_pide(self):
+        import io, json as _json
+        captured = []
+
+        class FakeResp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_urlopen(req, timeout=None):
+            captured.append(_json.loads(req.data.decode("utf-8")))
+            return FakeResp(_json.dumps({"choices": [{"message": {"content": "ok"}}],
+                                         "usage": {"total_tokens": 7}}).encode())
+
+        orig = orchestrator.urllib.request.urlopen
+        orchestrator.urllib.request.urlopen = fake_urlopen
+        try:
+            cfg = {"llama": {"port": 8087}}
+            srv = orchestrator.StrataServer(cfg, lambda m: None)
+            srv.ask("hola", 0.0, 32, 60)
+            srv.effort = "low"
+            srv.ask("hola", 0.0, 32, 60)
+        finally:
+            orchestrator.urllib.request.urlopen = orig
+        self.assertNotIn("reasoning_effort", captured[0])
+        self.assertEqual(captured[1]["reasoning_effort"], "low")
+        self.assertEqual(captured[1]["max_tokens"], 32)
+
+    def test_llama_start_no_pisa_un_strata(self):
+        orig = orchestrator.strata_info
+        orchestrator.strata_info = lambda port, timeout=2: {"model": "qwen4", "ctx": 1}
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                gguf = Path(tmp) / "x.gguf"
+                exe = Path(tmp) / "llama-server.exe"
+                gguf.write_bytes(b"0")
+                exe.write_bytes(b"0")
+                cfg = {"llama": {"port": 8087, "gguf": str(gguf), "server_exe": str(exe),
+                                 "ctx_size": 1024, "extra_args": ""}}
+                srv = orchestrator.LlamaServer(cfg, lambda m: None)
+                with self.assertRaises(orchestrator.OrchestratorError) as cm:
+                    srv.start()
+                self.assertIn("Strata", str(cm.exception))
+        finally:
+            orchestrator.strata_info = orig
+
+    def test_informe_strata_anota_motor_y_effort(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            orig = orchestrator.ROOT
+            orchestrator.ROOT = root
+            try:
+                cfg = {"llama": {"port": 8087, "ctx_size": 4096,
+                                 "gguf": r"C:\\llama\\Inkling-2-Mini.gguf"}}
+                rows = [{"id": "C1", "title": "t", "domain": "Codigo", "answer": "a",
+                         "judge": {"score": 4, "just": "bien"}, "wall_s": 1.0, "total_tokens": 2,
+                         "prompt": "p", "cat": "Codigo"}]
+                meta = {"temperature": 0.0, "max_tokens": 32, "duration_min": 1.0, "gguf": "",
+                        "server": "strata", "model_id": "qwen4-x", "ctx": 131072,
+                        "reasoning_effort": ""}
+                path = orchestrator.write_multi_report("Qwen4-X", cfg, rows, meta)
+                txt = Path(path).read_text(encoding="utf-8")
+                self.assertIn("| Motor | Strata |", txt)
+                self.assertIn("| GGUF | qwen4-x |", txt)
+                self.assertNotIn("Inkling", txt)
+                self.assertIn("| ctx | 131072 |", txt)
+                self.assertIn("| reasoning_effort | el del servidor |", txt)
+            finally:
+                orchestrator.ROOT = orig
+            orchestrator.ROOT = orig
+
+
 if __name__ == "__main__":
     unittest.main()

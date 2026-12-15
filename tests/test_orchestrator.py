@@ -47,6 +47,15 @@ class TestSSRF(unittest.TestCase):
             with self.assertRaises(orchestrator.OrchestratorError):
                 orchestrator.validate_cloud_url(url)
 
+    def test_cgnat_multicast_y_mapeadas_bloqueados(self):
+        for url in ("https://100.64.0.1/v1", "https://100.100.100.100/v1",
+                    "https://224.0.0.1/v1", "https://[::ffff:10.0.0.5]/v1"):
+            with self.assertRaises(orchestrator.OrchestratorError):
+                orchestrator.validate_cloud_url(url)
+
+    def test_ip_publica_permitida(self):
+        orchestrator.validate_cloud_url("https://8.8.8.8/v1")
+
     def test_scheme_sin_host_invalido(self):
         for url in ("", "ftp://api.example.com", "api.example.com"):
             with self.assertRaises(orchestrator.OrchestratorError):

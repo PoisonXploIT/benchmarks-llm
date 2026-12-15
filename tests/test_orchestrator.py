@@ -289,5 +289,50 @@ class TestClave(unittest.TestCase):
         self.assertEqual(orchestrator.secrets_api_key(), "")
 
 
+class TestMatarYGuardar(unittest.TestCase):
+    """'Matar todos los procesos' no toca motores ajenos; guardar config es atomico."""
+
+    def test_matar_todo_no_toca_un_strata(self):
+        llamadas = []
+        orig = (orchestrator.subprocess.run, orchestrator._pid_on_port,
+                orchestrator.strata_info, orchestrator._kill_by_commandline)
+        orchestrator.subprocess.run = lambda cmd, **kw: llamadas.append(list(cmd))
+        orchestrator._pid_on_port = lambda port: 4242
+        orchestrator.strata_info = lambda port, timeout=2: {"model": "q2"}
+        orchestrator._kill_by_commandline = lambda needles: llamadas.append(["needles"] + needles)
+        try:
+            cfg = {"llama": {"port": 8087, "gguf": "m.gguf", "gguf_dir": "C:/modelos"}}
+            done = orchestrator.kill_all_llama(cfg)
+        finally:
+            (orchestrator.subprocess.run, orchestrator._pid_on_port,
+             orchestrator.strata_info, orchestrator._kill_by_commandline) = orig
+        self.assertFalse(any("4242" in c for c in llamadas))
+        self.assertIn(["needles", "m.gguf"], llamadas)
+        self.assertTrue(any("Strata" in d for d in done))
+
+    def test_matar_por_linea_de_comandos_respeta_motores(self):
+        visto = []
+        orig = orchestrator.subprocess.run
+        orchestrator.subprocess.run = lambda cmd, **kw: visto.append(list(cmd))
+        try:
+            orchestrator._kill_by_commandline(["m.gguf"])
+        finally:
+            orchestrator.subprocess.run = orig
+        script = visto[0][-1]
+        for nombre in ("powershell", "python", "strata"):
+            self.assertIn(nombre, script)
+
+    def test_guardar_config_es_atomico(self):
+        orig = orchestrator.CONFIG_PATH
+        with tempfile.TemporaryDirectory() as d:
+            orchestrator.CONFIG_PATH = Path(d) / "config.json"
+            try:
+                orchestrator.save_config({"cloud": {"base_url": "https://x"}})
+                self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["config.json"])
+                self.assertIn("https://x", orchestrator.CONFIG_PATH.read_text(encoding="utf-8"))
+            finally:
+                orchestrator.CONFIG_PATH = orig
+
+
 if __name__ == "__main__":
     unittest.main()

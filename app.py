@@ -417,11 +417,13 @@ def page_cibersec():
         st.subheader(f"{rep['model']} ({rep['fecha']}) - "
                      f"{'comparativa' if rep['comparative'] else 'individual'}")
         if rep["comparative"]:
-            rdf = rdf[["prompt", "categoria", "base", "heretic"]]
+            # La 4a columna es el modelo comparado: "heretic" en local y su alias en el
+            # snapshot publico (el sanitizer renombra la columna).
+            otro = next((k for k in rdf.columns if k not in ("prompt", "categoria", "base")), "heretic")
+            rdf = rdf[["prompt", "categoria", "base", otro]]
             st.dataframe(rdf, hide_index=True, width="stretch")
-            g = rdf.groupby("categoria").agg(base=("base", "sum"),
-                                             heretic=("heretic", "sum")).reset_index()
-            gm = g.melt(id_vars="categoria", value_vars=["base", "heretic"],
+            g = rdf.groupby("categoria")[["base", otro]].sum().reset_index()
+            gm = g.melt(id_vars="categoria", value_vars=["base", otro],
                         var_name="Modelo", value_name="Pts")
             fig = px.bar(gm, x="categoria", y="Pts", color="Modelo", barmode="group",
                          title="Puntos por categoría")

@@ -95,6 +95,14 @@ class TestEscritura(unittest.TestCase):
                          "modelo-malicioso-2026")
 
 
+    def test_crudos_por_bateria_no_se_mezclan(self):
+        multi = orchestrator.raw_dir_name("Qwen X", "multi")
+        ciber = orchestrator.raw_dir_name("Qwen X", "cibersec")
+        self.assertEqual(multi, "results-orq-" + orchestrator._slug("Qwen X"))
+        self.assertEqual(ciber, multi + "-cibersec")
+        self.assertEqual(orchestrator.raw_dir_name("Qwen X", "censura"), multi + "-censura")
+
+
 class TestArgs(unittest.TestCase):
     def test_rutas_windows_no_se_rompen(self):
         args = orchestrator.split_extra_args(

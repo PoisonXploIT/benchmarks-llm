@@ -627,7 +627,7 @@ def _kill_by_commandline(needles):
         "$needles=@(" + ps_list + ");"
         "Get-CimInstance Win32_Process | ForEach-Object {"
         " $p=$_; $cl=[string]$p.CommandLine;"
-        " if ($cl) { foreach ($n in $needles) { if (($cl -like ('*' + $n + '*')) -and $p.Name -ne 'powershell.exe') {"
+        " if ($cl) { foreach ($n in $needles) { if (($cl -like ('*' + $n + '*')) -and $p.Name -notmatch '^(powershell|pwsh|python|pythonw|strata[a-z-]*)[.]exe$') {"
         "  try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop } catch {}"
         "  break } } } }"
     )
@@ -638,7 +638,8 @@ def kill_all_llama(cfg):
     """Mata CUALQUIER proceso llama.cpp y libera la GPU (sin zombies). Orden:
     1) el handle que gestiona la app, 2) por nombre de imagen (llama-*.exe),
     3) por PID del puerto configurado, 4) por linea de comandos que contenga
-    el GGUF o la carpeta de modelos. Devuelve lista de lineas de accion."""
+    el GGUF configurado. Nunca toca un servidor Strata ni procesos python/strata.
+    Devuelve lista de lineas de accion."""
     global _SERVER
     invalidate_alive_cache()
     done = []
@@ -658,13 +659,15 @@ def kill_all_llama(cfg):
     done.append("[taskkill] imagen llama-*.exe (llama-server/cli/bench/quantize/imatrix).")
     port = int(cfg["llama"].get("port", 8120))
     pid = _pid_on_port(port)
-    if pid:
+    if pid and strata_info(port):
+        done.append(f"[puerto {port}] es un servidor Strata: no se toca.")
+    elif pid:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
         done.append(f"[puerto {port}] PID {pid} terminado.")
     else:
         done.append(f"[puerto {port}] sin proceso escuchando.")
-    _kill_by_commandline([cfg["llama"].get("gguf", ""), cfg["llama"].get("gguf_dir", "")])
-    done.append("[command-line] procesos con el GGUF/carpeta de modelos cargado.")
+    _kill_by_commandline([cfg["llama"].get("gguf", "")])
+    done.append("[command-line] procesos con el GGUF configurado cargado (salvo python/strata).")
     return done
 
 

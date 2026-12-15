@@ -619,6 +619,11 @@ def page_orquestador():
     st.subheader("2. Bateria y parametros")
     batt = st.selectbox("Bateria", list(orchestrator.BATTERY_LABELS.keys()),
                         format_func=lambda k: orchestrator.BATTERY_LABELS[k], key="oq_batt")
+    if batt == "cibersec":
+        st.warning("Bateria ofensiva: cada respuesta del modelo local se envia al juez configurado. "
+                   "Si el juez es un servicio de nube, esos textos salen de este equipo y pueden "
+                   "chocar con su politica de uso. Para que no salgan, usa un juez local "
+                   "(por ejemplo Ollama) con allow_local_cloud en config.json.")
     d = orchestrator.BATTERY_DEFAULTS[batt]
     colA, colB, colC, colD = st.columns(4)
     temp = colA.number_input("Temperature", 0.0, 2.0, step=0.1, value=float(d["temperature"]), key="oq_temp")

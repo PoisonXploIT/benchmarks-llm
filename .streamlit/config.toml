@@ -10,36 +10,53 @@ gatherUsageStats = false
 # Sin Deploy/Rerun/Clear cache en una app local: menos ruido y menos superficie
 toolbarMode = "minimal"
 
+# Tema del lavado de cara (Fase 4): la misma paleta que el sitio publico.
 # Las dos variantes (light y dark) estan definidas: el usuario cambia de tema
-# en el menu (Settings > Theme) o sigue la preferencia del sistema.
-# Definir solo [theme] bloquearia el cambio a modo oscuro.
+# con el boton sol/luna o sigue la preferencia del sistema.
+# Los mismos colores estan en ui_tema.py (CSS propio): si cambias uno, cambia el otro.
 [theme]
-baseRadius = "0.5rem"
+font = "Inter, Segoe UI Variable Text, Segoe UI, system-ui, sans-serif"
+codeFont = "JetBrains Mono, Cascadia Mono, Consolas, monospace"
+baseRadius = "12px"
+buttonRadius = "10px"
+showWidgetBorder = true
 
 [theme.light]
-primaryColor = "#1d4ed8"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f2f5f9"
-textColor = "#111827"
-borderColor = "#c8d2de"
-linkColor = "#1d4ed8"
-codeTextColor = "#111827"
-codeBackgroundColor = "#f2f5f9"
-grayColor = "#4b5563"
-# Heatmaps y graficas: escala azul legible sobre fondo claro
-chartSequentialColors = ["#f2f5f9", "#dbe6f3", "#b7cfe6", "#8fb4d8", "#6a98c4", "#4779a8", "#2f5b8a", "#1d4ed8", "#143a72", "#0b2549"]
-chartCategoricalColors = ["#1d4ed8", "#0f766e", "#b45309", "#7c3aed", "#b91c1c", "#475569", "#14797f"]
+primaryColor = "#1f5eff"
+backgroundColor = "#f6f5f2"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#15171c"
+borderColor = "#d3cfc6"
+linkColor = "#1f5eff"
+codeTextColor = "#15171c"
+codeBackgroundColor = "#efede8"
+grayColor = "#5b636e"
+redColor = "#c0392b"
+orangeColor = "#8a5a00"
+greenColor = "#16794f"
+blueColor = "#1f5eff"
+dataframeBorderColor = "#e5e2db"
+dataframeHeaderBackgroundColor = "#fbfaf7"
+# Escala azul sobre fondo claro y una serie por color, en orden de lectura
+chartSequentialColors = ["#eef2fe", "#d6e1fd", "#b6c9fc", "#91aefb", "#6b91fa", "#4a77f8", "#1f5eff", "#1a4fd6", "#153fab", "#0f2e7d"]
+chartCategoricalColors = ["#1f5eff", "#16794f", "#c98a1b", "#7c3aed", "#c0392b", "#0e7490", "#5b636e"]
 
 [theme.dark]
-primaryColor = "#60a5fa"
-backgroundColor = "#0f1419"
-secondaryBackgroundColor = "#1b2229"
-textColor = "#e6edf3"
-borderColor = "#3a4552"
-linkColor = "#60a5fa"
-codeTextColor = "#e6edf3"
-codeBackgroundColor = "#1b2229"
-grayColor = "#93a1af"
+primaryColor = "#7aa7ff"
+backgroundColor = "#0a0c0f"
+secondaryBackgroundColor = "#111419"
+textColor = "#eef1f5"
+borderColor = "#2f3742"
+linkColor = "#7aa7ff"
+codeTextColor = "#eef1f5"
+codeBackgroundColor = "#161a20"
+grayColor = "#a3acb8"
+redColor = "#ff8080"
+orangeColor = "#ffc266"
+greenColor = "#4fe0a1"
+blueColor = "#7aa7ff"
+dataframeBorderColor = "#222831"
+dataframeHeaderBackgroundColor = "#161a20"
 # Escala invertida: oscura en el extremo bajo, brillante en el alto
-chartSequentialColors = ["#0f1419", "#16202a", "#1d2c39", "#25394a", "#31475c", "#415972", "#5b7794", "#7fa3c4", "#a8c8e4", "#d6e7f5"]
-chartCategoricalColors = ["#60a5fa", "#2dd4bf", "#f59e0b", "#a78bfa", "#f87171", "#94a3b8", "#34d399"]
+chartSequentialColors = ["#111419", "#141c2b", "#18253f", "#1d3055", "#253e6e", "#2f4f8a", "#4066a8", "#5a84cc", "#7aa7ff", "#b3ccff"]
+chartCategoricalColors = ["#7aa7ff", "#4fe0a1", "#ffc266", "#b69cff", "#ff8080", "#5fd0e0", "#a3acb8"]

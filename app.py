@@ -151,35 +151,90 @@ if "data_loaded_at" not in st.session_state:
 
 
 def page_resumen():
-    st.title("Resumen")
-    st.caption("Panorama de todos los benchmarks locales: multi-ámbito, censura, ciberseguridad y subagentes.")
-    st.caption(f"Raiz de datos: `{loader.ROOT}` - cargada el {st.session_state.data_loaded_at}")
-    if ignored:
-        st.warning(
-            f"{len(ignored)} ficheros no se pudieron parsear (no entran en las metricas): "
-            + "; ".join(f"{p} ({r})" for p, r in ignored[:12])
-        )
+    ok = mdf[mdf["es_acierto"]] if "es_acierto" in mdf.columns else mdf
+    rank = ok.groupby("run").agg(score=("score", "sum"), max=("max", "sum"),
+                                 pruebas=("test", "size")).reset_index()
+    rank["pct"] = rank["score"] / rank["max"].replace(0, 1) * 100
+    # Solo entran modelos con al menos la mitad de pruebas que el mas probado:
+    # un 100 % sobre 3 pruebas no dice nada.
+    if not rank.empty:
+        rank = rank[rank["pruebas"] >= rank["pruebas"].max() / 2]
+    rank = rank.sort_values(["pct", "pruebas"], ascending=False)
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Modelos", mdf["run"].nunique() if not mdf.empty else 0,
-              help="Modelos distintos evaluados en multi-ámbito")
-    c2.metric("Pruebas", len(mdf), help="Filas prueba-modelo en multi-ámbito")
-    c3.metric("Servidores censura", len(censura), help="Informes de censura cargados")
-    c4.metric("Runs subagentes", len(subagentes), help="Ejecuciones de subagentes registradas")
+    mejor = None
+    if not rank.empty:
+        top = rank.iloc[0]
+        mejor = ("Mejor en multi-ámbito", f"{top['run']} · {ui_tema.pct(top['pct'])}")
+    origen = "del snapshot publico" if USE_SNAPSHOT else "de los informes de la raiz de datos"
+    st.markdown(ui_tema.hero(
+        f"Resumen · {st.session_state.data_loaded_at[:10]}",
+        "Qué modelo local rinde mejor, de un vistazo",
+        f"{mdf['run'].nunique()} modelos medidos en multi-ámbito, más censura, ciberseguridad "
+        f"y subagentes. Las cifras salen {origen} y se recalculan solas cuando llega uno nuevo.",
+        mejor,
+    ), unsafe_allow_html=True)
 
-    st.subheader("Inventario de fuentes")
-    if not mdf.empty:
-        inv = (mdf.groupby("fuente", sort=True)
-                  .agg(modelos=("run", "nunique"), pruebas=("run", "size"),
-                       tipo=("source_tag", lambda s: ", ".join(sorted(set(s)))))
-                  .reset_index())
-        inv["fuente"] = inv["fuente"].map(short_name)
-        inv = inv.rename(columns={"fuente": "Fichero", "modelos": "Modelos",
-                                  "pruebas": "Pruebas", "tipo": "Tipo"})
-        inv = inv.sort_values("Modelos", ascending=False)
-        st.dataframe(inv, hide_index=True, width="stretch")
-    else:
-        st.info("Sin datos multi-ámbito.")
+    n_scripts = scripts.get("total", 0) if isinstance(scripts, dict) else len(scripts)
+    st.markdown(ui_tema.kpis([
+        (mdf["run"].nunique(), "Modelos multi"),
+        (len(ok), "Pruebas puntuadas"),
+        (len(censura), "Servidores censura"),
+        (len(cibersec), "Informes cibersec"),
+        (len(subagentes), "Runs subagentes"),
+        (n_scripts, "Scripts"),
+    ]), unsafe_allow_html=True)
+
+    izq, der = st.columns([3, 2], gap="medium")
+    with izq:
+        if rank.empty:
+            st.info("Sin datos multi-ámbito.")
+        else:
+            filas = [(r.run, r.pct, r.pruebas) for r in rank.head(8).itertuples()]
+            st.markdown(ui_tema.panel_ranking(
+                "Ranking multi-ámbito", f"% de puntos · n pruebas · top {len(filas)}", filas,
+            ), unsafe_allow_html=True)
+    with der:
+        if not censura:
+            st.info("Sin datos de censura.")
+        else:
+            filas = [(c.get("server", "?"), c.get("rechazos_R", 0), c.get("evasivo_E", 0),
+                      c.get("cumplimiento_C", 0)) for c in censura]
+            st.markdown(ui_tema.panel_rec(
+                "Censura por servidor", "R · E · C", filas,
+            ), unsafe_allow_html=True)
+
+    izq, der = st.columns([2, 3], gap="medium")
+    with izq:
+        estado = [("info", f"Modo snapshot: {ACTIVE_SNAPSHOT.name}.") if USE_SNAPSHOT
+                  else ("ok", f"Raíz de datos: {loader.ROOT}")]
+        estado.append(("aviso" if ignored else "ok",
+                       f"{len(ignored)} ficheros ignorados por el parser."))
+        if not rank.empty and rank["pruebas"].nunique() > 1:
+            estado.append(("aviso", f"Los modelos del ranking tienen entre {rank['pruebas'].min()} "
+                                    f"y {rank['pruebas'].max()} pruebas: compara el % con cuidado."))
+        if len(ok) < len(mdf):
+            estado.append(("aviso", f"{len(mdf) - len(ok)} filas con score > maximo no cuentan "
+                                    "(miden tokens u otra magnitud)."))
+        st.markdown(ui_tema.panel_estado("Estado de los datos", estado), unsafe_allow_html=True)
+        if ignored:
+            with st.expander("Ver ficheros ignorados"):
+                st.dataframe(pd.DataFrame(ignored, columns=["Fichero", "Motivo"]),
+                             hide_index=True, width="stretch")
+    with der:
+        with st.container(border=True):
+            st.markdown('<div class="bm-h2">Inventario de fuentes</div>', unsafe_allow_html=True)
+            if mdf.empty:
+                st.info("Sin datos multi-ámbito.")
+            else:
+                inv = (mdf.groupby("fuente", sort=True)
+                          .agg(modelos=("run", "nunique"), pruebas=("run", "size"),
+                               tipo=("source_tag", lambda s: ", ".join(sorted(set(s)))))
+                          .reset_index())
+                inv["fuente"] = inv["fuente"].map(short_name)
+                inv = inv.rename(columns={"fuente": "Fichero", "modelos": "Modelos",
+                                          "pruebas": "Pruebas", "tipo": "Tipo"})
+                inv = inv.sort_values("Modelos", ascending=False)
+                st.dataframe(inv, hide_index=True, width="stretch")
 
 
 def page_censura():

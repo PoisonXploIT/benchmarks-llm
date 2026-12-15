@@ -155,6 +155,24 @@ _CSS = Template("""
     .bm-estado { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; font-size: 0.92rem; }
     .bm-punto { margin-top: 7px; width: 8px; height: 8px; border-radius: 99px; flex: none; }
     [data-testid="stMainBlockContainer"] { padding-top: 4.5rem; }
+    .bm-cabecera {
+        display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap;
+        border-bottom: 1px solid var(--bm-line); padding-bottom: 1rem; margin: 0.25rem 0 1.25rem;
+    }
+    .bm-cabecera-txt { flex: 1 1 420px; min-width: 0; }
+    .bm-cabecera p { margin: 0.25rem 0 0; color: var(--bm-muted); }
+    .bm-h1-pag { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+    .bm-calor-scroll { overflow-x: auto; }
+    .bm-calor { display: grid; gap: 4px; align-items: center; min-width: 760px; }
+    .bm-celda {
+        height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+        font-size: 0.85rem; font-weight: 500; font-variant-numeric: tabular-nums;
+    }
+    .bm-celda-baja { background: color-mix(in srgb, var(--bm-e) 18%, transparent); color: var(--bm-e); }
+    .bm-celda-vacia { background: var(--bm-track); color: var(--bm-muted); }
+    .bm-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .bm-chip { padding: 4px 12px; border-radius: 99px; font-size: 0.82rem; background: var(--bm-track); color: var(--bm-ink2); }
+    .bm-chip-aviso { background: color-mix(in srgb, var(--bm-e) 16%, transparent); color: var(--bm-e); }
     .st-key-bm_barra {
         position: fixed; top: 0.6rem; right: 3.75rem; z-index: 999991; width: auto;
     }
@@ -276,3 +294,56 @@ def panel_estado(titulo, items):
         for t, texto in items
     )
     return _panel(titulo, "", cuerpo)
+
+
+def cabecera(num, titulo, texto, meta=""):
+    """Cabecera de las paginas interiores: numero, titulo, explicacion y un dato a la derecha."""
+    return (
+        f'<div class="bm-cabecera"><span class="bm-cap bm-num" style="color: var(--bm-accent)">'
+        f'{escape(num)}</span><div class="bm-cabecera-txt"><div class="bm-h1-pag">{escape(titulo)}</div>'
+        f'<p>{escape(texto)}</p></div><span class="bm-cap bm-num">{escape(meta)}</span></div>'
+    )
+
+
+def _celda(valor, umbral):
+    if valor is None:
+        return '<span class="bm-celda bm-celda-vacia">·</span>'
+    if valor < umbral:
+        return f'<span class="bm-celda bm-celda-baja">{valor:.0f}</span>'
+    fuerza = 10 + (min(valor, 100) - umbral) / max(100 - umbral, 1) * 35
+    return (
+        f'<span class="bm-celda" style="background: color-mix(in srgb, var(--bm-accent) '
+        f'{fuerza:.0f}%, transparent)">{valor:.0f}</span>'
+    )
+
+
+def panel_calor(titulo, nota, columnas, filas, umbral=85):
+    """Mapa de calor HTML. filas = [(nombre, [valor 0-100 o None por columna], total)]."""
+    plantilla = f"grid-template-columns: minmax(160px, 260px) repeat({len(columnas)}, minmax(0, 1fr)) 90px"
+    cab = ['<span class="bm-cap">Modelo</span>']
+    cab += [f'<span class="bm-cap" style="text-align: center">{escape(str(c))}</span>' for c in columnas]
+    cab.append('<span class="bm-cap" style="text-align: right">Total</span>')
+    cuerpo = []
+    for nombre, valores, total in filas:
+        cuerpo.append(f'<span class="bm-corta" style="padding-right: 8px">{escape(str(nombre))}</span>')
+        cuerpo.extend(_celda(v, umbral) for v in valores)
+        cuerpo.append(f'<span class="bm-num" style="text-align: right; font-weight: 600">{pct(total)}</span>')
+    rejilla = (f'<div class="bm-calor-scroll"><div class="bm-calor" style="{plantilla}">'
+               + "".join(cab + cuerpo) + "</div></div>")
+    return _panel(titulo, nota, rejilla)
+
+
+def chips(titulo, texto, items):
+    """Panel con etiquetas. items = [(texto, destacado: bool)]."""
+    cuerpo = f'<p style="margin: 0 0 12px; color: var(--bm-muted); font-size: 0.9rem">{escape(texto)}</p>'
+    cuerpo += '<div class="bm-chips">' + "".join(
+        f'<span class="bm-chip{" bm-chip-aviso" if aviso else ""}">{escape(str(t))}</span>'
+        for t, aviso in items
+    ) + "</div>"
+    return _panel(titulo, "", cuerpo)
+
+
+def escala(tema):
+    """Escala continua para los mapas de calor de plotly: del fondo al acento del tema."""
+    p = colores(tema)
+    return [[0.0, p["track"]], [0.6, p["accent_soft"]], [1.0, p["accent"]]]

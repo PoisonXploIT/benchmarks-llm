@@ -52,8 +52,38 @@ ACTIVE_SNAPSHOT = SNAPSHOT_PUBLIC if (READ_ONLY and SNAPSHOT_PUBLIC.exists()) el
 USE_SNAPSHOT = READ_ONLY or (not loader.ROOT.exists() and ACTIVE_SNAPSHOT.exists())
 
 
+def _data_fingerprint():
+    """Huella barata (20 ms) de lo que lee el loader: nº de .md/.json y mtime maximo.
+
+    Se pasa como argumento a get_data() (cacheado): asi un informe nuevo o reescrito
+    invalida la cache en el siguiente rerun sin tener que pulsar 'Recargar datos'.
+    Antes la cache no caducaba y un benchmark recien escrito no aparecia en la UI hasta
+    que alguien pulsaba el boton (o se reiniciaba Streamlit).
+    """
+    if USE_SNAPSHOT:
+        try:
+            return "snap:%.0f" % ACTIVE_SNAPSHOT.stat().st_mtime
+        except OSError:
+            return "snap:0"
+    n, mx = 0, 0.0
+    try:
+        for root, dirs, files in os.walk(loader.ROOT):
+            for f in files:
+                if f.lower().endswith((".md", ".json")):
+                    try:
+                        stt = os.stat(os.path.join(root, f))
+                    except OSError:
+                        continue
+                    n += 1
+                    if stt.st_mtime > mx:
+                        mx = stt.st_mtime
+    except OSError:
+        return "?"
+    return "%d:%.0f" % (n, mx)
+
+
 @st.cache_data(show_spinner=False)
-def get_data():
+def get_data(fingerprint=""):
     if USE_SNAPSHOT:
         with gzip.open(ACTIVE_SNAPSHOT, "rt", encoding="utf-8") as f:
             d = json.load(f)
@@ -107,8 +137,12 @@ elif not loader.ROOT.exists():
     )
     st.stop()
 
-censura, subagentes, multi, cibersec, scripts, ignored = get_data()
+_DATA_FP = _data_fingerprint()
+censura, subagentes, multi, cibersec, scripts, ignored = get_data(_DATA_FP)
 mdf = multi_df(multi)
+if st.session_state.get("data_fp") != _DATA_FP:
+    st.session_state.data_fp = _DATA_FP
+    st.session_state.data_loaded_at = time.strftime("%Y-%m-%d %H:%M:%S")
 if "data_loaded_at" not in st.session_state:
     st.session_state.data_loaded_at = time.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -1048,8 +1082,11 @@ with _brand:
     )
 with _reload:
     st.caption(f"Datos: {st.session_state.data_loaded_at}")
-    if st.button("Recargar datos", key="reload_data"):
+    if st.button("Recargar datos", key="reload_data",
+                 help="Fuerza la relectura de la raiz de datos (normalmente no hace falta: "
+                      "la cache se invalida sola cuando cambia algun informe)."):
         get_data.clear()
+        st.session_state.pop("data_fp", None)
         st.session_state.data_loaded_at = time.strftime("%Y-%m-%d %H:%M:%S")
         st.rerun()
 with _theme_btn:

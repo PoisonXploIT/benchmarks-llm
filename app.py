@@ -476,6 +476,15 @@ def page_scripts():
     if not scripts:
         st.info("Sin scripts encontrados.")
         return
+    if isinstance(scripts, dict):  # snapshot publico: solo el resumen agregado (sanitizer)
+        c1, c2 = st.columns(2)
+        c1.metric("Scripts", scripts.get("total", 0))
+        c2.metric("Lineas totales", scripts.get("lineas_totales", 0))
+        st.dataframe(pd.DataFrame(sorted(scripts.get("por_lenguaje", {}).items()),
+                                  columns=["Lengua", "Scripts"]),
+                     hide_index=True, width="stretch")
+        st.caption("Version publica: el codigo y las rutas de los scripts no se publican.")
+        return
 
     df = pd.DataFrame([{
         "Familia": s["family"], "Script": s["name"], "Lengua": s["language"],

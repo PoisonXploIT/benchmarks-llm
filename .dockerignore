@@ -16,4 +16,7 @@ orchestrator.py
 run_battery.py
 config.example.json
 examples/
+# El snapshot completo lleva respuestas crudas y nombres reales: la imagen publica
+# solo necesita el sanitizado (snapshot_public.json.gz).
+data_snapshot/snapshot.json.gz
 model_aliases.json

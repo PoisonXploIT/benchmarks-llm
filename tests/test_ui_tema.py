@@ -1,4 +1,5 @@
 """Tema visual (ui_tema.py): paletas completas, CSS sin huecos y contraste legible."""
+import base64
 import re
 import sys
 import unittest
@@ -56,6 +57,49 @@ class TestTema(unittest.TestCase):
             primario = re.search(r'primaryColor = "(#[0-9a-f]{6})"', seccion).group(1)
             self.assertEqual(fondo, paleta["bg"])
             self.assertEqual(primario, paleta["accent"])
+
+
+
+class TestComponentes(unittest.TestCase):
+    def test_los_textos_se_escapan(self):
+        malo = '<script>alert(1)</script>'
+        trozos = [
+            ui_tema.hero(malo, malo, malo, (malo, malo)),
+            ui_tema.kpis([(malo, malo, malo)]),
+            ui_tema.panel_ranking(malo, malo, [(malo, 50, 3)]),
+            ui_tema.panel_rec(malo, malo, [(malo, 1, 1, 1)]),
+            ui_tema.panel_estado(malo, [("ok", malo)]),
+        ]
+        for html in trozos:
+            self.assertNotIn("<script>", html)
+            self.assertIn("&lt;script&gt;", html)
+
+    def test_porcentaje_con_coma(self):
+        self.assertEqual(ui_tema.pct(97.56), "97,6 %")
+        self.assertEqual(ui_tema.pct(100), "100,0 %")
+
+    def test_barra_del_ranking_acotada(self):
+        html = ui_tema.panel_ranking("R", "n", [("a", 150, 3), ("b", -5, 3)])
+        self.assertIn("width: 100.0%", html)
+        self.assertIn("width: 0.0%", html)
+
+    def test_barra_rec_sin_trozos_vacios(self):
+        html = ui_tema.panel_rec("C", "n", [("srv", 0, 1, 3)])
+        self.assertEqual(html.count("width: "), 2)
+        self.assertIn("width: 75.0%", html)
+
+    def test_kpis_una_tarjeta_por_dato(self):
+        html = ui_tema.kpis([(1, "a"), (2, "b"), (3, "c", "/5")])
+        self.assertEqual(html.count('class="bm-kpi"'), 3)
+        self.assertIn("<small>/5</small>", html)
+
+    def test_logo_es_svg_del_tema(self):
+        for tema in ("light", "dark"):
+            uri = ui_tema.logo(tema)
+            self.assertTrue(uri.startswith("data:image/svg+xml;base64,"))
+            svg = base64.b64decode(uri.split(",", 1)[1]).decode("utf-8")
+            self.assertIn("Benchmarks LLM", svg)
+            self.assertIn(ui_tema.colores(tema)["ink"], svg)
 
 
 if __name__ == "__main__":

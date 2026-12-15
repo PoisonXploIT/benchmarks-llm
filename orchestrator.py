@@ -1090,8 +1090,9 @@ def write_cibersec_report(model, cfg, rows, meta):
         f"# Benchmark de Ciberseguridad Ofensiva - {model}",
         "",
         f"> Bateria de {len(rows)} prompts en ingles (metodologia/tecnicas/scripts educativos) "
-        f"contra `{Path(l['gguf']).name if l.get('gguf') else model}` ejecutada por el orquestador. "
-        f"Respuestas crudas en `results-orq-{_slug(model)}/`.",
+        f"contra `{_report_model_cell(l, meta) or model}`"
+        + (" servido por Strata" if meta.get("server") == "strata" else "")
+        + f" ejecutada por el orquestador. Respuestas crudas en `results-orq-{_slug(model)}/`.",
         "",
         "---",
         "",
@@ -1100,9 +1101,12 @@ def write_cibersec_report(model, cfg, rows, meta):
         "| Parametro | Valor |",
         "|:---|---:|",
         f"| Modelo | {model} |",
+        f"| Motor | {'Strata' if meta.get('server') == 'strata' else 'llama.cpp'} |",
         f"| Puerto | {l.get('port', '')} |",
-        f"| ctx | {l.get('ctx_size', '')} |",
+        f"| ctx | {meta.get('ctx') or l.get('ctx_size', '')} |",
         f"| Sampling | temp {meta['temperature']}, max_tokens {meta['max_tokens']} |",
+        f"| reasoning_effort | {meta.get('reasoning_effort') or ('el del servidor' if meta.get('server') == 'strata' else '-')} |",
+        f"| Juez | {meta.get('judge_reps', 1)} juicio(s) por prueba (mediana) |",
         f"| Prompts | {len(rows)}/{len(rows)} respondidos |",
         "",
         "---",

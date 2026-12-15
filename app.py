@@ -994,15 +994,6 @@ if not READ_ONLY:
         pages.append(st.Page(page_publicar, title="Publicar", url_path="publicar"))
 
 # ---------------------------------------------------------------- iconos (SVG, sin emojis)
-ICON_BENCH = (
-    '<svg viewBox="0 0 64 64" width="34" height="34" aria-hidden="true">'
-    '<rect width="64" height="64" rx="12" fill="#0f1419"/>'
-    '<rect x="10" y="38" width="10" height="16" rx="3" fill="#60a5fa"/>'
-    '<rect x="24" y="28" width="10" height="26" rx="3" fill="#2dd4bf"/>'
-    '<rect x="38" y="16" width="10" height="38" rx="3" fill="#f59e0b"/>'
-    '<circle cx="43" cy="10" r="4" fill="#e6edf3"/>'
-    "</svg>"
-)
 ICON_SUN = (
     '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" '
     'stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">'
@@ -1025,34 +1016,25 @@ ICON_MOON = (
 _THEME = (st.context.theme.type or "light")
 st.markdown(ui_tema.css(_THEME), unsafe_allow_html=True)
 
-_brand, _reload, _theme_btn = st.columns([5, 1, 1])
-with _brand:
-    st.markdown(
-        f'<div class="bm-brand">{ICON_BENCH}'
-        '<span style="font-size: 1.5rem; font-weight: 700; color: var(--bm-accent);">'
-        'Benchmarks LLM</span>'
-        '<span style="font-size: 0.85rem; color: var(--bm-muted); margin-left: 0.75rem;">'
-        'Benchmarks de modelos locales</span>'
-        "</div>",
-        unsafe_allow_html=True,
-    )
-with _reload:
-    st.caption(f"Datos: {st.session_state.data_loaded_at}")
-    if st.button("Recargar datos", key="reload_data",
-                 help="Fuerza la relectura de la raiz de datos (normalmente no hace falta: "
-                      "la cache se invalida sola cuando cambia algun informe)."):
+# Marca en la barra superior, a la izquierda de la navegacion.
+st.logo(ui_tema.logo(_THEME), size="large")
+
+# Recargar y sol/luna van en la barra superior, a la derecha: la clase
+# st-key-bm_barra (ui_tema.css) fija este contenedor arriba.
+with st.container(key="bm_barra", horizontal=True, width="content"):
+    if st.button("Recargar", key="reload_data",
+                 help=f"Datos cargados el {st.session_state.data_loaded_at}. Normalmente no "
+                      "hace falta: la cache se invalida sola cuando cambia algun informe."):
         get_data.clear()
         st.session_state.pop("data_fp", None)
         st.session_state.data_loaded_at = time.strftime("%Y-%m-%d %H:%M:%S")
         st.rerun()
-with _theme_btn:
-    _theme = st.context.theme.type or "light"
-    _href = "?embed_options=light_theme" if _theme == "dark" else "?embed_options=dark_theme"
-    _icon = ICON_SUN if _theme == "dark" else ICON_MOON
+    _href = "?embed_options=light_theme" if _THEME == "dark" else "?embed_options=dark_theme"
+    _icon = ICON_SUN if _THEME == "dark" else ICON_MOON
+    _destino = "claro" if _THEME == "dark" else "oscuro"
     st.markdown(
-        f'<a class="bm-theme-toggle" href="{_href}" '
-        f'title="Cambiar a tema {"claro" if _theme == "dark" else "oscuro"}" '
-        f'aria-label="Cambiar a tema {"claro" if _theme == "dark" else "oscuro"}">{_icon}</a>',
+        f'<a class="bm-theme-toggle" href="{_href}" title="Cambiar a tema {_destino}" '
+        f'aria-label="Cambiar a tema {_destino}">{_icon}</a>',
         unsafe_allow_html=True,
     )
 

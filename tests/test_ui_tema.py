@@ -69,6 +69,9 @@ class TestComponentes(unittest.TestCase):
             ui_tema.panel_ranking(malo, malo, [(malo, 50, 3)]),
             ui_tema.panel_rec(malo, malo, [(malo, 1, 1, 1)]),
             ui_tema.panel_estado(malo, [("ok", malo)]),
+            ui_tema.cabecera(malo, malo, malo, malo),
+            ui_tema.panel_calor(malo, malo, [malo], [(malo, [50], 50)]),
+            ui_tema.chips(malo, malo, [(malo, True)]),
         ]
         for html in trozos:
             self.assertNotIn("<script>", html)
@@ -101,6 +104,19 @@ class TestComponentes(unittest.TestCase):
             self.assertIn("Benchmarks LLM", svg)
             self.assertIn(ui_tema.colores(tema)["ink"], svg)
 
+
+    def test_calor_marca_bajas_y_vacias(self):
+        html = ui_tema.panel_calor("T", "n", ["A", "B", "C"], [("m", [100, 70, None], 85)])
+        self.assertEqual(html.count('class="bm-celda'), 3)
+        self.assertEqual(html.count("bm-celda-baja"), 1)
+        self.assertEqual(html.count("bm-celda-vacia"), 1)
+        self.assertIn("85,0 %", html)
+
+    def test_escala_va_del_fondo_al_acento(self):
+        for tema in ("light", "dark"):
+            escala = ui_tema.escala(tema)
+            self.assertEqual(escala[0], [0.0, ui_tema.colores(tema)["track"]])
+            self.assertEqual(escala[-1], [1.0, ui_tema.colores(tema)["accent"]])
 
 if __name__ == "__main__":
     unittest.main()

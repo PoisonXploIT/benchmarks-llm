@@ -241,5 +241,45 @@ class TestStrata(unittest.TestCase):
             orchestrator.ROOT = orig
 
 
+class TestClave(unittest.TestCase):
+    """La api_key del juez: env > secrets.toml [juez] > config.json (heredado)."""
+
+    def setUp(self):
+        import os
+        self.env = {k: os.environ.pop(k, None) for k in ("OQ_CLOUD_API_KEY", "DEEPSEEK_API_KEY")}
+        self.orig = orchestrator.SECRETS_PATH
+        self.tmp = tempfile.TemporaryDirectory()
+        orchestrator.SECRETS_PATH = Path(self.tmp.name) / "secrets.toml"
+
+    def tearDown(self):
+        import os
+        orchestrator.SECRETS_PATH = self.orig
+        self.tmp.cleanup()
+        for k, v in self.env.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+    def test_sin_secrets_usa_config(self):
+        cfg = {"cloud": {"api_key": "de-config"}}
+        self.assertEqual(orchestrator.effective_api_key(cfg), "de-config")
+
+    def test_secrets_gana_a_config(self):
+        orchestrator.SECRETS_PATH.write_text('[juez]\napi_key = "de-secrets"\n', encoding="utf-8")
+        cfg = {"cloud": {"api_key": "de-config"}}
+        self.assertEqual(orchestrator.effective_api_key(cfg), "de-secrets")
+
+    def test_env_gana_a_secrets(self):
+        import os
+        orchestrator.SECRETS_PATH.write_text('[juez]\napi_key = "de-secrets"\n', encoding="utf-8")
+        os.environ["OQ_CLOUD_API_KEY"] = "de-env"
+        cfg = {"cloud": {"api_key": ""}}
+        self.assertEqual(orchestrator.effective_api_key(cfg), "de-env")
+
+    def test_secrets_roto_no_rompe(self):
+        orchestrator.SECRETS_PATH.write_text("esto no es toml [[[", encoding="utf-8")
+        self.assertEqual(orchestrator.secrets_api_key(), "")
+
+
 if __name__ == "__main__":
     unittest.main()

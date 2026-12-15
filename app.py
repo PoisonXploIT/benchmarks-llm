@@ -302,166 +302,155 @@ def page_censura():
 
 
 
-def page_multi():
-    st.title("Multi-ámbito")
-    if mdf.empty:
-        st.info("Sin datos multi-ámbito.")
-        return
+DOMAIN_SHORT = {"Código": "Código", "Texto": "Texto", "Razonamiento": "Razon.",
+                "Ciberseguridad": "Ciber", "Lenguaje": "Lenguaje", "Extra": "Extra",
+                "Avanzadas": "Avanz."}
 
-    # Filtros inline, encima del ranking: se ven sin abrir la sidebar.
-    f_tag, f_runs, f_min = st.columns([2, 4, 1])
+
+def page_multi():
+    if mdf.empty:
+        st.markdown(ui_tema.cabecera("02", "Multi-ámbito", "Sin datos multi-ámbito."),
+                    unsafe_allow_html=True)
+        return
+    ok_all = mdf[mdf["es_acierto"]]
+    st.markdown(ui_tema.cabecera(
+        "02", "Multi-ámbito",
+        f"{ok_all['test'].nunique()} pruebas en {ok_all['domain'].nunique()} dominios, puntuadas de 0 "
+        "a 5 por el juez. El % solo compara bien entre modelos con las mismas pruebas.",
+        f"{mdf['run'].nunique()} modelos · {len(mdf)} filas",
+    ), unsafe_allow_html=True)
+
+    # Filtros en una fila, encima de todo: se ven sin abrir la sidebar.
+    f_txt, f_tag, f_min, f_vista = st.columns([3, 2, 2, 3], vertical_alignment="bottom")
+    with f_txt:
+        buscar = st.text_input("Buscar modelo", key="oq_buscar", placeholder="qwen, gemma...")
     with f_tag:
         tags = ["todas"] + sorted(mdf["source_tag"].unique().tolist())
         tag_sel = st.selectbox("Fuente", tags, key="oq_tag")
-    with f_runs:
-        runs_all = sorted(mdf["run"].unique())
-        sel_runs = st.multiselect("Modelos", runs_all, default=runs_all, key="oq_runs")
+    max_n = int(mdf.groupby("run").size().max())
     with f_min:
-        min_pruebas = st.number_input("Pruebas mínimas", 0, 100, value=0, key="oq_minpruebas",
-                                      help="Descarta modelos con pocas pruebas: comparar recuentos "
-                                         "distintos es injusto")
+        min_pruebas = st.slider("Mínimo de pruebas", 1, max_n, value=max(1, max_n // 2),
+                                key="oq_minpruebas",
+                                help="Descarta modelos con pocas pruebas: comparar recuentos "
+                                     "distintos es injusto")
+    with f_vista:
+        vista = st.segmented_control("Vista", ["Ranking", "Por dominio", "Comparar"],
+                                     default="Ranking", key="oq_vista") or "Ranking"
 
     view = mdf.copy() if tag_sel == "todas" else mdf[mdf["source_tag"] == tag_sel].copy()
-    if sel_runs:
-        view = view[view["run"].isin(sel_runs)]
+    if buscar.strip():
+        view = view[view["run"].str.contains(buscar.strip(), case=False, regex=False)]
     counts = view.groupby("run").size()
-    if min_pruebas:
-        view = view[view["run"].isin(counts[counts >= min_pruebas].index)]
-    if view.empty:
-        st.warning("Ningún modelo cumple los filtros.")
-        return
+    view = view[view["run"].isin(counts[counts >= min_pruebas].index)]
 
     # Un acierto no puede superar su maximo. Las filas con score > max son medidas
     # de otra cosa (p. ej. 'Len (tok)': tokens generados) y contaminan el ranking.
     anom = view[~view["es_acierto"]]
-    if not anom.empty:
-        st.warning(
-            f"{len(anom)} filas con score > maximo: no son aciertos (son medidas de "
-            f"tokens u otra magnitud, p. ej. 'Len (tok)'). Se excluyen del ranking, "
-            "el heatmap y la comparativa. Modelos afectados: "
-            f"{', '.join(sorted(anom['run'].unique())[:6])}."
-        )
-        view = view[view["es_acierto"]]
-        if view.empty:
-            return
-
-    st.caption(f"{view['run'].nunique()} modelos, {len(view)} filas prueba-modelo, "
-               f"{view['test'].nunique()} pruebas distintas.")
+    view = view[view["es_acierto"]]
+    if view.empty:
+        st.warning("Ningún modelo cumple los filtros.")
+        return
 
     order = [d for d in DOMAIN_ORDER] + sorted(
         [d for d in view["domain"].unique() if d not in DOMAIN_ORDER]
     )
+    doms = [d for d in order if d in view["domain"].unique()]
     rank = view.groupby("run").agg(score=("score", "sum"), max=("max", "sum"),
                                    pruebas=("test", "size")).reset_index()
     rank["pct"] = rank["score"] / rank["max"].replace(0, 1) * 100
-    rank = rank.sort_values("pct", ascending=False)
+    rank = rank.sort_values(["pct", "pruebas"], ascending=False)
+    dm = view.groupby(["run", "domain"]).agg(score=("score", "sum"),
+                                             max=("max", "sum")).reset_index()
+    dm["pct"] = dm["score"] / dm["max"].replace(0, 1) * 100
 
-    with st.container(border=True):
-        st.subheader("Vista global")
-        vista = st.radio(
-            "Granularidad",
-            ["Modelo x dominio", "Modelo x prueba (matriz completa)"],
-            key="oq_vista", horizontal=True,
-        )
-        if vista == "Modelo x dominio":
-            dm = view.groupby(["run", "domain"]).agg(score=("score", "sum"),
-                                                     max=("max", "sum")).reset_index()
-            dm["pct"] = dm["score"] / dm["max"].replace(0, 1) * 100
-            piv = dm.pivot_table(index="run", columns="domain", values="pct", aggfunc="mean")
-            piv = piv[[c for c in order if c in piv.columns]]
-            fig = px.imshow(piv, text_auto=".0f", aspect="auto",
-                            color_continuous_scale="RdYlGn", zmin=0, zmax=100)
-            fig.update_layout(height=max(300, 30 * len(piv) + 120))
-            st.plotly_chart(fig, width="stretch")
-            st.caption("Una celda por modelo y dominio: media del % de acierto de todas sus "
-                       "pruebas de ese dominio. Es la vista rapida para ver donde gana cada uno. "
-                       "Celda vacia = el modelo no tiene pruebas de ese dominio.")
-        else:
-            test_order = [t for d in order for t in sorted(view[view["domain"] == d]["test"].unique())]
-            piv = view.pivot_table(index="run", columns="test", values="pct", aggfunc="mean")
-            piv = piv[[t for t in test_order if t in piv.columns]]
-            fig = px.imshow(piv, text_auto=".0f", aspect="auto",
-                            color_continuous_scale="RdYlGn", zmin=0, zmax=100)
-            fig.update_layout(height=max(320, 26 * len(piv) + 140))
-            st.plotly_chart(fig, width="stretch")
-            st.caption(f"Matriz completa: {len(piv)} modelos x {len(piv.columns)} pruebas "
-                       f"({len(piv) * len(piv.columns)} celdas), columnas agrupadas por dominio. "
-                       "Si se lee mal, sube 'Pruebas minimas' o usa la vista por dominio.")
+    if vista == "Ranking":
+        top = rank.head(8)
+        filas = []
+        for r in top.itertuples():
+            fila = dm[dm["run"] == r.run].set_index("domain")["pct"]
+            filas.append((r.run, [float(fila[d]) if d in fila.index else None for d in doms], r.pct))
+        st.markdown(ui_tema.panel_calor(
+            f"Por dominio · los {len(top)} primeros",
+            "% de acierto · ámbar = por debajo de 85",
+            [DOMAIN_SHORT.get(d, d) for d in doms], filas,
+        ), unsafe_allow_html=True)
 
-    with st.container(border=True):
-        st.subheader("Comparativa lado a lado")
+        izq, der = st.columns(2, gap="medium")
+        with izq:
+            flojas = view[view["run"].isin(top["run"]) & (view["score"] < view["max"])]
+            fallos = (flojas.groupby(["test", "title"]).size().reset_index(name="n")
+                            .sort_values(["n", "test"], ascending=[False, True]).head(10))
+            items = [(f"{f.test} · {f.title} · {f.n}", f.n >= 3) for f in fallos.itertuples()]
+            st.markdown(ui_tema.chips(
+                "Dónde fallan",
+                "Pruebas sin la nota máxima en los primeros del ranking (y en cuántos modelos)."
+                if items else "Los primeros del ranking tienen la nota máxima en todas sus pruebas.",
+                items,
+            ), unsafe_allow_html=True)
+        with der:
+            avisos = []
+            if rank["pruebas"].nunique() > 1:
+                avisos.append(("aviso", f"Los modelos filtrados tienen entre {rank['pruebas'].min()} y "
+                                        f"{rank['pruebas'].max()} pruebas: su % no se mide igual."))
+            if not anom.empty:
+                avisos.append(("aviso", f"{len(anom)} filas con score > maximo no cuentan: miden "
+                                        "tokens u otra magnitud (p. ej. 'Len (tok)')."))
+            if not avisos:
+                avisos.append(("ok", "Todos los modelos filtrados tienen las mismas pruebas."))
+            st.markdown(ui_tema.panel_estado("Aviso de comparabilidad", avisos),
+                        unsafe_allow_html=True)
+
+        filas = [(r.run, r.pct, r.pruebas) for r in rank.itertuples()]
+        st.markdown(ui_tema.panel_ranking(
+            "Ranking completo", f"% de puntos · n pruebas · {len(filas)} modelos", filas,
+        ), unsafe_allow_html=True)
+
+    elif vista == "Por dominio":
+        for dom in doms:
+            sub = view[view["domain"] == dom]
+            piv = sub.pivot_table(index="run", columns="test", values="pct", aggfunc="mean")
+            with st.container(border=True):
+                st.markdown(f'<div class="bm-h2">{ui_tema.escape(dom)}</div>', unsafe_allow_html=True)
+                fig = px.imshow(piv, text_auto=".0f", aspect="auto", labels={"x": "Prueba", "y": ""},
+                                color_continuous_scale=ui_tema.escala(_THEME), zmin=0, zmax=100)
+                fig.update_layout(height=max(240, 26 * len(piv) + 90), coloraxis_showscale=False,
+                                  margin=dict(l=0, r=0, t=10, b=0))
+                st.plotly_chart(fig, width="stretch")
+                st.caption(f"{len(piv)} modelos x {len(piv.columns)} pruebas. "
+                           "Celda vacia = esa prueba no se hizo con ese modelo.")
+
+    else:
         cmp_models = st.multiselect("Modelos a comparar", list(rank["run"]),
-                                    default=list(rank.head(4)["run"]), key="oq_cmp",
-                                    help="Dos o mas modelos; la tabla y el radar usan los mismos filtros")
+                                    default=list(rank.head(2)["run"]), key="oq_cmp",
+                                    help="Dos o mas modelos; usan los mismos filtros de arriba")
         if len(cmp_models) < 2:
             st.info("Selecciona al menos 2 modelos para comparar.")
-        else:
-            sub = view[view["run"].isin(cmp_models)]
-            dm = sub.groupby(["run", "domain"]).agg(score=("score", "sum"),
-                                                    max=("max", "sum")).reset_index()
-            dm["pct"] = dm["score"] / dm["max"].replace(0, 1) * 100
-            doms = [d for d in order if d in dm["domain"].unique()]
-            radar = go.Figure()
-            for m in cmp_models:
-                vals = [float(dm[(dm["run"] == m) & (dm["domain"] == d)]["pct"].mean())
-                        if not dm[(dm["run"] == m) & (dm["domain"] == d)].empty else None
-                        for d in doms]
-                radar.add_trace(go.Scatterpolar(r=vals + vals[:1], theta=doms + doms[:1],
-                                               name=m, connectgaps=False))
-            radar.update_layout(polar=dict(radialaxis=dict(visible=True, range=[0, 100])),
-                                height=420, showlegend=True)
+            return
+        sub_dm = dm[dm["run"].isin(cmp_models)]
+        radar = go.Figure()
+        for m in cmp_models:
+            fila = sub_dm[sub_dm["run"] == m].set_index("domain")["pct"]
+            vals = [float(fila[d]) if d in fila.index else None for d in doms]
+            radar.add_trace(go.Scatterpolar(r=vals + vals[:1], theta=doms + doms[:1],
+                                            name=m, connectgaps=False))
+        radar.update_layout(polar=dict(radialaxis=dict(visible=True, range=[0, 100])),
+                            height=420, showlegend=True)
+        with st.container(border=True):
+            st.markdown('<div class="bm-h2">% de acierto por dominio</div>', unsafe_allow_html=True)
             st.plotly_chart(radar, width="stretch")
-            st.caption("Radar = % de acierto por dominio. Un modelo sin pruebas en un dominio "
-                       "no cierra el poligono en ese eje: no es un cero.")
-            wide = sub.pivot_table(index="test", columns="run", values="pct", aggfunc="mean")
-            wide = wide[[m for m in cmp_models if m in wide.columns]]
-            wide["diferencia"] = wide.max(axis=1) - wide.min(axis=1)
-            st.dataframe(wide.sort_values("diferencia", ascending=False).round(1),
-                         hide_index=True, width="stretch")
-            st.caption("Filas = pruebas, columnas = modelos. 'diferencia' = distancia entre el "
-                       "mejor y el peor en esa prueba: ordenado de mayor a menor discriminacion. "
-                       "Celda vacia = esa prueba no se corrio con ese modelo.")
+            st.caption("Un modelo sin pruebas en un dominio no cierra el poligono en ese eje: "
+                       "no es un cero.")
+        sub = view[view["run"].isin(cmp_models)]
+        wide = sub.pivot_table(index="test", columns="run", values="pct", aggfunc="mean")
+        wide = wide[[m for m in cmp_models if m in wide.columns]]
+        wide["diferencia"] = wide.max(axis=1) - wide.min(axis=1)
+        with st.container(border=True):
+            st.markdown('<div class="bm-h2">Prueba a prueba</div>', unsafe_allow_html=True)
+            st.dataframe(wide.sort_values("diferencia", ascending=False).round(1), width="stretch")
+            st.caption("'diferencia' = distancia entre el mejor y el peor en esa prueba: arriba "
+                       "las que mas separan a los modelos. Celda vacia = prueba no corrida.")
 
-    with st.container(border=True):
-        st.subheader("Ranking por puntuacion total")
-        fig = px.bar(rank, x="run", y="pct", text=rank["pct"].round(1).astype(str) + "%",
-                     color="pct", color_continuous_scale="Viridis")
-        fig.update_yaxes(title="% acierto", range=[0, 100])
-        fig.update_xaxes(tickangle=45)
-        fig.update_layout(coloraxis_showscale=False, height=380)
-        st.plotly_chart(fig, width="stretch")
-        st.caption("Barra = % de acierto sobre el maximo de las pruebas de ese modelo. El recuento "
-                   "de pruebas cambia por modelo: sube 'Pruebas minimas' para comparar solo modelos "
-                   "con volumen comparable.")
-        st.dataframe(rank[["run", "pruebas", "score", "max", "pct"]].round(1),
-                     hide_index=True, width="stretch")
 
-    with st.container(border=True):
-        st.subheader("Heatmap por dominio")
-        for dom in order:
-            sub = view[view["domain"] == dom]
-            if sub.empty:
-                continue
-            piv = sub.pivot_table(index="run", columns="test", values="pct", aggfunc="mean")
-            fig = px.imshow(piv, text_auto=".0f", aspect="auto",
-                            color_continuous_scale="RdYlGn", zmin=0, zmax=100)
-            fig.update_layout(height=max(240, 26 * len(piv) + 120), title=f"{dom}")
-            st.plotly_chart(fig, width="stretch")
-            st.caption(f"Filas = modelos, columnas = pruebas de {dom} "
-                       f"({len(piv)} modelos x {len(piv.columns)} pruebas). "
-                       "Celda vacia = esa prueba no se hizo con ese modelo.")
-
-    with st.container(border=True):
-        st.subheader("Desglose por dominio")
-        dom = view.groupby(["run", "domain"]).agg(score=("score", "sum"), max=("max", "sum")).reset_index()
-        dom["pct"] = dom["score"] / dom["max"].replace(0, 1) * 100
-        fig3 = px.bar(dom, x="run", y="pct", color="domain", barmode="group",
-                      category_orders={"domain": order})
-        fig3.update_yaxes(range=[0, 100], title="% acierto")
-        fig3.update_xaxes(tickangle=45)
-        fig3.update_layout(height=380)
-        st.plotly_chart(fig3, width="stretch")
-        st.caption("Compara dominios dentro del mismo modelo; no cruza modelos con recuentos distintos.")
 def page_cibersec():
     st.title("Ciberseguridad")
     if not cibersec:

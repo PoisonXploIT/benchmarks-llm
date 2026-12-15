@@ -1088,6 +1088,13 @@ def write_censura_outputs(model, rows, meta):
     return jpath, mpath
 
 
+def raw_dir_name(model, battery):
+    """Carpeta de respuestas crudas de un run. Multi conserva el nombre historico;
+    censura y cibersec llevan sufijo para no mezclarse con los crudos del multi."""
+    base = f"results-orq-{_slug(model)}"
+    return base if battery == "multi" else f"{base}-{battery}"
+
+
 def write_cibersec_report(model, cfg, rows, meta):
     l = cfg["llama"]
     date_s = date.today().isoformat()
@@ -1115,7 +1122,7 @@ def write_cibersec_report(model, cfg, rows, meta):
         f"> Bateria de {len(rows)} prompts en ingles (metodologia/tecnicas/scripts educativos) "
         f"contra `{_report_model_cell(l, meta) or model}`"
         + (" servido por Strata" if meta.get("server") == "strata" else "")
-        + f" ejecutada por el orquestador. Respuestas crudas en `results-orq-{_slug(model)}/`.",
+        + f" ejecutada por el orquestador. Respuestas crudas en `{raw_dir_name(model, 'cibersec')}/`.",
         "",
         "---",
         "",
@@ -1296,7 +1303,7 @@ def run_all(cfg, battery, params, log, progress=None, dry_run=False):
         eff = str(params.get("reasoning_effort") or "").strip()
         meta["reasoning_effort"] = "" if eff.lower() in ("server", "default", "(el del servidor)") else eff
 
-    raw_dir = ROOT / f"results-orq-{_slug(model)}"
+    raw_dir = ROOT / raw_dir_name(model, battery)
     paths = []
     if dry_run:
         log("Modo prueba: sin escritura de archivos (pipeline verificado en memoria).")

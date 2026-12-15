@@ -63,6 +63,20 @@ class TestPages(unittest.TestCase):
         self.assertNotIn("tasklist", src,
                         "tasklist en la UI significa subprocesos cada 2 s")
 
+    def test_multi_df_sin_fuente_snapshot_publico(self):
+        """El snapshot publico no trae 'fuente' (lo quita el sanitizer): Resumen no puede romperse."""
+        import app
+        rows = [{"model": "X", "test": "T1", "title": "t", "domain": "Texto",
+                 "score": 4, "max": 5, "fecha": "2026-01-01", "source_tag": "directo"}]
+        df = app.multi_df(rows)
+        self.assertEqual(list(df["fuente"]), ["snapshot publico"])
+
+    def test_imagen_publica_sin_snapshot_completo(self):
+        """El Dockerfile copia todo: el snapshot completo tiene que estar en .dockerignore."""
+        lineas = (REPO / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("data_snapshot/snapshot.json.gz", lineas)
+        self.assertNotIn("data_snapshot/", lineas)
+
 
 if __name__ == "__main__":
     unittest.main()

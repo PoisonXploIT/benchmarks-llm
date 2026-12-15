@@ -14,6 +14,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import loader
 import sanitizer
+import ui_tema
 try:
     import orchestrator  # no existe en el contenedor de deploy (ver .dockerignore)
 except ImportError:  # pragma: no cover
@@ -1005,77 +1006,11 @@ ICON_MOON = (
 )
 
 # El tema (claro/oscuro) se define en .streamlit/config.toml con [theme.light]
-# y [theme.dark]. El CSS no hardcodea colores: toma los del tema ACTIVO, que
-# st.context.theme detecta. El boton sol/luna cambia el tema via el parametro
-# ?embed_options=... que Streamlit lee al cargar la pagina.
+# y [theme.dark]; el CSS propio sale de ui_tema.py con los colores del tema
+# ACTIVO, que st.context.theme detecta. El boton sol/luna cambia el tema via el
+# parametro ?embed_options=... que Streamlit lee al cargar la pagina.
 _THEME = (st.context.theme.type or "light")
-if _THEME == "dark":
-    _BM = {
-        "border": "#3a4552",
-        "text": "#e6edf3",
-        "muted": "#93a1af",
-        "accent": "#60a5fa",
-        "accent_text": "#0b1220",
-        "card": "#1b2229",
-        "card_border": "#2a333d",
-    }
-else:
-    _BM = {
-        "border": "#c8d2de",
-        "text": "#111827",
-        "muted": "#4b5563",
-        "accent": "#1d4ed8",
-        "accent_text": "#ffffff",
-        "card": "#ffffff",
-        "card_border": "#d7e0ea",
-    }
-
-st.markdown(
-    f"""
-<style>
-    :root {{
-        --bm-border: {_BM["border"]};
-        --bm-text: {_BM["text"]};
-        --bm-muted: {_BM["muted"]};
-        --bm-accent: {_BM["accent"]};
-        --bm-accent-text: {_BM["accent_text"]};
-        --bm-card: {_BM["card"]};
-        --bm-card-border: {_BM["card_border"]};
-    }}
-    [data-testid="stTopNavLink"] {{
-        text-decoration: none !important;
-        border: 1px solid var(--bm-border);
-        border-radius: 0.5rem;
-        padding: 0.2rem 0.75rem;
-    }}
-    [data-testid="stTopNavLink"] * {{ color: var(--bm-text) !important; }}
-    [data-testid="stTopNavLink"]:hover {{ border-color: var(--bm-accent); }}
-    [data-testid="stTopNavLink"]:hover * {{ color: var(--bm-accent) !important; }}
-    [data-testid="stTopNavLink"][aria-current="page"] {{
-        background: var(--bm-accent);
-        border-color: var(--bm-accent);
-    }}
-    [data-testid="stTopNavLink"][aria-current="page"] * {{ color: var(--bm-accent-text) !important; }}
-    [data-testid="stMetricLabel"] {{ color: var(--bm-muted) !important; }}
-    .stCaption {{ color: var(--bm-muted) !important; }}
-    [data-testid="stMetric"] {{
-        background: var(--bm-card);
-        border: 1px solid var(--bm-card-border);
-        border-radius: 0.75rem;
-        padding: 0.9rem 1.1rem;
-    }}
-    [data-testid="stMetricValue"] {{ color: var(--bm-accent); }}
-    .bm-brand {{ display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.75rem; }}
-    .bm-theme-toggle {{
-        display: inline-flex; align-items: center; justify-content: center;
-        width: 2.1rem; height: 2.1rem; border: 1px solid var(--bm-border);
-        border-radius: 0.5rem; color: var(--bm-text); text-decoration: none;
-    }}
-    .bm-theme-toggle:hover {{ border-color: var(--bm-accent); color: var(--bm-accent); }}
-</style>
-""",
-    unsafe_allow_html=True,
-)
+st.markdown(ui_tema.css(_THEME), unsafe_allow_html=True)
 
 _brand, _reload, _theme_btn = st.columns([5, 1, 1])
 with _brand:

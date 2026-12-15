@@ -83,7 +83,10 @@ def load_config():
 
 def save_config(cfg):
     invalidate_alive_cache()
-    CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Escritura atomica: si la app se corta a mitad, config.json no queda a medias.
+    tmp = CONFIG_PATH.with_name(CONFIG_PATH.name + ".tmp")
+    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, CONFIG_PATH)
 
 
 # ---------------------------------------------------------------- baterias

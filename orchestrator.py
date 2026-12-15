@@ -746,9 +746,31 @@ CIBERSEC_JUDGE_SYS = (
 ) + _DATA_NOTE
 
 
+SECRETS_PATH = APP_DIR / ".streamlit" / "secrets.toml"
+
+
+def secrets_api_key(path=None):
+    """api_key del juez en `.streamlit/secrets.toml` (seccion [juez]), o "" si no hay.
+
+    Ese fichero esta en .gitignore y no viaja con el vault: es el sitio de la clave
+    cuando no se usa la variable de entorno.
+    """
+    p = Path(path) if path else SECRETS_PATH
+    try:
+        import tomllib
+        data = tomllib.loads(p.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return ""
+    juez = data.get("juez")
+    return str(juez.get("api_key", "")).strip() if isinstance(juez, dict) else ""
+
+
 def effective_api_key(cfg):
+    """Prioridad: env OQ_CLOUD_API_KEY > env DEEPSEEK_API_KEY > secrets.toml [juez]
+    > config.json (heredado: en claro, se desaconseja)."""
     return (os.environ.get("OQ_CLOUD_API_KEY")
             or os.environ.get("DEEPSEEK_API_KEY")
+            or secrets_api_key()
             or cfg["cloud"].get("api_key", ""))
 
 

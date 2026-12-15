@@ -109,6 +109,8 @@ def multi_df(rows):
         return pd.DataFrame(columns=["model", "test", "title", "domain", "score", "max",
                                      "fuente", "fecha", "source_tag", "run", "pct"])
     df = pd.DataFrame(rows)
+    if "fuente" not in df.columns:  # el snapshot publico no lleva rutas (sanitizer)
+        df["fuente"] = "snapshot publico"
     df["run"] = df.apply(run_label, axis=1)
     df["pct"] = df["score"] / df["max"].replace(0, 1) * 100
     df["es_acierto"] = df["score"] <= df["max"]

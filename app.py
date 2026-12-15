@@ -645,22 +645,25 @@ def page_orquestador():
     with st.expander("3. Configuracion (juez nube + llama.cpp)", expanded=False):
         st.caption(
             "Juez: cualquier endpoint OpenAI-compatible (OpenAI, DeepSeek, OpenRouter, Groq, "
-            "Ollama local...). La api_key se puede guardar aqui o por env `OQ_CLOUD_API_KEY` "
-            "(o `DEEPSEEK_API_KEY`), que tiene prioridad y no queda en disco."
+            "Ollama local...). La api_key no se escribe desde aqui: va en la env "
+            "`OQ_CLOUD_API_KEY` (o `DEEPSEEK_API_KEY`) o en `.streamlit/secrets.toml`, "
+            "seccion `[juez]`, clave `api_key`."
         )
         key_from_env = bool(os.environ.get("OQ_CLOUD_API_KEY") or os.environ.get("DEEPSEEK_API_KEY"))
+        key_from_secrets = bool(orchestrator.secrets_api_key())
         key_stored = bool(c_cfg.get("api_key"))
-        st.caption(
-            "Clave: la prioridad es la env OQ_CLOUD_API_KEY / DEEPSEEK_API_KEY. "
-            + ("Env ya definida: no hace falta guardar nada." if key_from_env else
-               ("Clave guardada en config.json (en claro). Deja el campo vacio para no tocarla."
-                if key_stored else "Sin clave configurada."))
-        )
+        if key_from_env:
+            st.caption("Clave: tomada de la variable de entorno.")
+        elif key_from_secrets:
+            st.caption("Clave: tomada de .streamlit/secrets.toml.")
+        elif key_stored:
+            st.warning("La clave esta guardada en claro en config.json. Pasala a "
+                       ".streamlit/secrets.toml (seccion [juez]) y quitala de config.json.")
+        else:
+            st.caption("Sin clave configurada.")
         col1, col2 = st.columns(2)
         with col1:
             base_url = st.text_input("Juez base_url", value=c_cfg.get("base_url", ""), key="oq_base_url")
-            api_key = st.text_input("Juez api_key (se deja vacia; solo se guarda si la escribes)",
-                                    value="", type="password", key="oq_api_key")
             cloud_model = st.text_input("Juez model", value=c_cfg.get("model", ""), key="oq_model")
             gguf_dir = st.text_input("Carpeta GGUF (para el selector)",
                                      value=l_cfg.get("gguf_dir", ""), key="oq_ggufdir")
@@ -690,7 +693,7 @@ def page_orquestador():
             # cloud+llama, desaparecen site_repo (rompe /publicar) y data_root
             # (manda los informes a app/data en vez del vault). Se parte de lo que ya hay.
             new_cfg = orchestrator.load_config()
-            new_cfg["cloud"] = {"base_url": base_url, "api_key": api_key or c_cfg.get("api_key", ""),
+            new_cfg["cloud"] = {"base_url": base_url, "api_key": c_cfg.get("api_key", ""),
                                 "model": cloud_model}
             new_cfg["llama"] = {"server_exe": exe, "gguf": gguf, "port": int(port_in),
                                 "ctx_size": int(ctx), "extra_args": extra,

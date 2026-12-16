@@ -797,7 +797,18 @@ def validate_cloud_url(base_url, allow_local=False):
     host = u.hostname or ""
     if u.scheme not in ("http", "https") or not host:
         raise OrchestratorError("base_url del juez no valida (usa https://...).")
-    local_ok = allow_local and host in ("127.0.0.1", "localhost", "::1")
+    # allow_local: True (heredado) deja cualquier puerto local; una lista como ["127.0.0.1:11434"]
+    # solo esos host:puerto. Siempre en loopback: un juez en la red local sigue bloqueado.
+    try:
+        puerto = u.port or (443 if u.scheme == "https" else 80)
+    except ValueError:
+        raise OrchestratorError("base_url del juez con un puerto no valido.")
+    if isinstance(allow_local, (list, tuple)):
+        clave = f"[{host}]:{puerto}" if ":" in host else f"{host}:{puerto}"
+        permitidos = {str(x).strip().lower() for x in allow_local}
+        local_ok = host in ("127.0.0.1", "localhost", "::1") and clave in permitidos
+    else:
+        local_ok = bool(allow_local) and host in ("127.0.0.1", "localhost", "::1")
     if u.scheme == "http" and not local_ok:
         raise OrchestratorError("base_url solo admite https, salvo juez local permitido.")
     try:
@@ -831,7 +842,7 @@ _OPENER = urllib.request.build_opener(_NoRedirectHandler)
 
 def _cloud_call(cfg, system, user, timeout=300):
     c = cfg["cloud"]
-    validate_cloud_url(c["base_url"], allow_local=bool(cfg.get("allow_local_cloud")))
+    validate_cloud_url(c["base_url"], allow_local=cfg.get("allow_local_cloud") or False)
     key = effective_api_key(cfg)
     if not key:
         raise OrchestratorError(

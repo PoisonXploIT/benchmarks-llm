@@ -802,85 +802,98 @@ def page_orquestador():
             kill_all = st.button("Liberar GPU", key="oq_kill",
                                  help="Termina TODOS los procesos llama.cpp del sistema, no solo los de "
                                       "esta app. Pide confirmacion")
-    # ---- 2. Bateria y parametros de uso diario ----
-    st.subheader("2. Bateria y parametros")
-    batt = st.selectbox("Bateria", list(orchestrator.BATTERY_LABELS.keys()),
-                        format_func=lambda k: orchestrator.BATTERY_LABELS[k], key="oq_batt")
-    if batt == "cibersec":
-        st.warning("Bateria ofensiva: cada respuesta del modelo local se envia al juez configurado. "
-                   "Si el juez es un servicio de nube, esos textos salen de este equipo y pueden "
-                   "chocar con su politica de uso. Para que no salgan, usa un juez local "
-                   "(por ejemplo Ollama) con allow_local_cloud en config.json.")
-    d = orchestrator.BATTERY_DEFAULTS[batt]
-    colA, colB, colC, colD = st.columns(4)
-    temp = colA.number_input("Temperature", 0.0, 2.0, step=0.1, value=float(d["temperature"]), key="oq_temp")
-    maxtok = colB.number_input("max_tokens", 512, 65536, step=512, value=int(d["max_tokens"]), key="oq_maxtok")
-    timeout = colC.number_input("Timeout/prompt (s)", 120, 7200, step=60, value=900, key="oq_timeout")
-    limit = colD.number_input("Limitar a N prompts (0 = todos)", 0, 200, value=0, key="oq_limit")
-    model_name = st.text_input("Nombre del modelo (titulo del informe)",
-                               value=(sinfo.get("model", "") if sinfo else ""), key="oq_modelname")
-    colE, colF = st.columns(2)
-    effort_opts = ["(el del servidor)", "low", "high", "xhigh", "off"]
-    effort_sel = colE.selectbox(
-        "reasoning_effort (solo Strata; llama.cpp no lo usa)", effort_opts, key="oq_effort",
-        help="Pensamiento que se le pide al servidor Strata en cada prompt. '(el del servidor)' no "
-             "envia nada (queda el del motor); low piensa menos (mas rapido y mas corto); off lo apaga.")
-    judge_reps = colF.number_input(
-        "Juicios por prueba (mediana)", 1, 5, value=1, step=1, key="oq_judgereps",
-        help="El juez es un modelo y la misma respuesta puede recibir 1 punto mas o menos. Con 3 se "
-             "juzga cada respuesta tres veces y el informe se queda con la mediana (mas estable; "
-             "triplica las llamadas al juez nube, no las del modelo local).")
-    dry = st.checkbox("Modo prueba (sin llama-server ni nube; verifica el pipeline sin escribir ficheros)",
-                      key="oq_dry")
-
-    # ---- 3. Configuracion: cerrada por defecto, no interfiere con el uso diario ----
-    with st.expander("3. Configuracion (juez nube + llama.cpp)", expanded=False):
-        st.caption(
-            "Juez: cualquier endpoint OpenAI-compatible (OpenAI, DeepSeek, OpenRouter, Groq, "
-            "Ollama local...). La api_key no se escribe desde aqui: va en la env "
-            "`OQ_CLOUD_API_KEY` (o `DEEPSEEK_API_KEY`) o en `.streamlit/secrets.toml`, "
-            "seccion `[juez]`, clave `api_key`."
+    # ---- Paso 2. Bateria y parametros de uso diario ----
+    nombres = {"multi": "Multi-ambito", "censura": "Censura", "cibersec": "Ciberseguridad"}
+    with st.container(border=True):
+        _b = st.session_state.get("oq_batt", "multi")
+        st.markdown(ui_tema.paso("2", "Bateria y parametros", nombres.get(_b, _b)),
+                    unsafe_allow_html=True)
+        claves = list(orchestrator.BATTERY_LABELS.keys())
+        batt = st.radio(
+            "Bateria", claves, key="oq_batt", horizontal=True, label_visibility="collapsed",
+            format_func=lambda k: nombres.get(k, k),
+            captions=[orchestrator.BATTERY_LABELS[k].split("(", 1)[-1].rstrip(")")
+                      + f" · temp {orchestrator.BATTERY_DEFAULTS[k]['temperature']}" for k in claves],
         )
-        key_from_env = bool(os.environ.get("OQ_CLOUD_API_KEY") or os.environ.get("DEEPSEEK_API_KEY"))
-        key_from_secrets = bool(orchestrator.secrets_api_key())
-        key_stored = bool(c_cfg.get("api_key"))
+        if batt == "cibersec":
+            st.warning("Bateria ofensiva: cada respuesta del modelo local se envia al juez. Si el "
+                       "juez es de nube, esos textos salen de este equipo y pueden chocar con su "
+                       "politica de uso. Para que no salgan, usa un juez local (paso 3).")
+        d = orchestrator.BATTERY_DEFAULTS[batt]
+        colA, colB, colC, colD = st.columns(4)
+        temp = colA.number_input("Temperature", 0.0, 2.0, step=0.1, value=float(d["temperature"]), key="oq_temp")
+        maxtok = colB.number_input("max_tokens", 512, 65536, step=512, value=int(d["max_tokens"]), key="oq_maxtok")
+        timeout = colC.number_input("Timeout por prompt (s)", 120, 7200, step=60, value=900, key="oq_timeout")
+        judge_reps = colD.number_input(
+            "Juicios por prueba", 1, 5, value=1, step=1, key="oq_judgereps",
+            help="El juez es un modelo y la misma respuesta puede recibir 1 punto mas o menos. Con 3 se "
+                 "juzga cada respuesta tres veces y el informe se queda con la mediana (mas estable; "
+                 "triplica las llamadas al juez, no las del modelo local).")
+        colE, colF, colG = st.columns([2, 1, 1])
+        model_name = colE.text_input("Nombre en el informe",
+                                     value=(sinfo.get("model", "") if sinfo else ""), key="oq_modelname")
+        effort_opts = ["(el del servidor)", "low", "high", "xhigh", "off"]
+        effort_sel = colF.selectbox(
+            "reasoning_effort (Strata)", effort_opts, key="oq_effort",
+            help="Pensamiento que se le pide al servidor Strata en cada prompt (llama.cpp no lo usa). "
+                 "'(el del servidor)' no envia nada; low piensa menos; off lo apaga.")
+        limit = colG.number_input("Limitar a N prompts", 0, 200, value=0, key="oq_limit",
+                                  help="0 = todos")
+        dry = st.checkbox("Modo prueba: sin llama-server ni juez, comprueba el proceso sin escribir ficheros",
+                          key="oq_dry")
+
+    # ---- Paso 3. Juez (y motor llama.cpp, plegado) ----
+    key_from_env = bool(os.environ.get("OQ_CLOUD_API_KEY") or os.environ.get("DEEPSEEK_API_KEY"))
+    key_from_secrets = bool(orchestrator.secrets_api_key())
+    key_stored = bool(c_cfg.get("api_key"))
+    juez_listo = (key_from_env or key_from_secrets or key_stored) and bool(
+        c_cfg.get("base_url") and c_cfg.get("model"))
+    with st.container(border=True):
+        if juez_listo:
+            st.markdown(ui_tema.paso("3", "Juez", "Listo"), unsafe_allow_html=True)
+        else:
+            st.markdown(ui_tema.paso("3", "Juez", "Falta configurar", "aviso"), unsafe_allow_html=True)
+        col1, col2 = st.columns(2)
+        base_url = col1.text_input("Endpoint del juez (base_url)", value=c_cfg.get("base_url", ""),
+                                   key="oq_base_url",
+                                   help="Cualquier endpoint OpenAI-compatible: OpenAI, DeepSeek, "
+                                        "OpenRouter, Groq u Ollama local")
+        cloud_model = col2.text_input("Modelo del juez", value=c_cfg.get("model", ""), key="oq_model")
         if key_from_env:
-            st.caption("Clave: tomada de la variable de entorno.")
+            st.caption("Clave tomada de la variable de entorno. No se escribe desde aqui.")
         elif key_from_secrets:
-            st.caption("Clave: tomada de .streamlit/secrets.toml.")
+            st.caption("Clave tomada de .streamlit/secrets.toml. No se escribe desde aqui.")
         elif key_stored:
             st.warning("La clave esta guardada en claro en config.json. Pasala a "
                        ".streamlit/secrets.toml (seccion [juez]) y quitala de config.json.")
         else:
-            st.caption("Sin clave configurada.")
-        col1, col2 = st.columns(2)
-        with col1:
-            base_url = st.text_input("Juez base_url", value=c_cfg.get("base_url", ""), key="oq_base_url")
-            cloud_model = st.text_input("Juez model", value=c_cfg.get("model", ""), key="oq_model")
-            gguf_dir = st.text_input("Carpeta GGUF (para el selector)",
-                                     value=l_cfg.get("gguf_dir", ""), key="oq_ggufdir")
-        with col2:
-            exe = st.text_input("Lanzador (llama-server o .bat/.ps1)",
-                                value=l_cfg.get("server_exe", ""), key="oq_exe")
-            gguf = st.text_input("GGUF", value=l_cfg.get("gguf", ""), key="oq_gguf")
-            port_in = st.number_input("Puerto", 1, 65535, value=int(l_cfg.get("port", 8120)), key="oq_port")
-            ctx = st.number_input("ctx (--ctx-size)", 4096, 262144, step=4096,
-                                  value=int(l_cfg.get("ctx_size", 16384)), key="oq_ctx")
-            extra = st.text_input("Argumentos extra (vacio = ninguno)",
-                                  value=l_cfg.get("extra_args", ""), key="oq_extra")
-        st.caption("El estado del apartado 1 usa el puerto guardado; cambia aqui el puerto y "
-                   "pulsa Guardar para que se compruebe el nuevo.")
+            st.warning("Sin clave: ponla en la env `OQ_CLOUD_API_KEY` (o `DEEPSEEK_API_KEY`) o en "
+                       "`.streamlit/secrets.toml`, seccion `[juez]`, clave `api_key`.")
 
-        with st.expander("Elegir GGUF de la carpeta modelos"):
+        with st.expander("Motor llama.cpp: lanzador, GGUF, puerto y contexto", expanded=False):
+            col3, col4 = st.columns(2)
+            with col3:
+                exe = st.text_input("Lanzador (llama-server o .bat/.ps1)",
+                                    value=l_cfg.get("server_exe", ""), key="oq_exe")
+                gguf = st.text_input("GGUF", value=l_cfg.get("gguf", ""), key="oq_gguf")
+                gguf_dir = st.text_input("Carpeta GGUF (para el selector)",
+                                         value=l_cfg.get("gguf_dir", ""), key="oq_ggufdir")
+            with col4:
+                port_in = st.number_input("Puerto", 1, 65535, value=int(l_cfg.get("port", 8120)), key="oq_port")
+                ctx = st.number_input("ctx (--ctx-size)", 4096, 262144, step=4096,
+                                      value=int(l_cfg.get("ctx_size", 16384)), key="oq_ctx")
+                extra = st.text_input("Argumentos extra (vacio = ninguno)",
+                                      value=l_cfg.get("extra_args", ""), key="oq_extra")
             ggufs = orchestrator.list_ggufs(l_cfg.get("gguf_dir", ""))
             if ggufs:
-                pick = st.selectbox("GGUF disponibles", [str(p) for p in ggufs], key="oq_gguf_pick")
+                pick = st.selectbox("GGUF de la carpeta", [str(p) for p in ggufs], key="oq_gguf_pick")
                 st.button("Usar este GGUF",
                           on_click=lambda p=pick: st.session_state.update({"oq_gguf": p}))
             else:
-                st.info(f"Sin .gguf en {l_cfg.get('gguf_dir', '')}")
+                st.caption(f"Sin .gguf en {l_cfg.get('gguf_dir', '') or '(carpeta sin configurar)'}")
+            st.caption("El paso 1 comprueba el puerto guardado: si lo cambias, pulsa Guardar.")
 
-        if st.button("Guardar configuracion"):
+        if st.button("Guardar configuracion", key="oq_save"):
             # save_config escribe el dict ENTERO: si construimos uno nuevo solo con
             # cloud+llama, desaparecen site_repo (rompe /publicar) y data_root
             # (manda los informes a app/data en vez del vault). Se parte de lo que ya hay.
@@ -892,7 +905,6 @@ def page_orquestador():
                                 "gguf_dir": gguf_dir}
             orchestrator.save_config(new_cfg)
             st.rerun()
-
     # ---- 4. Ejecutar ----
     st.subheader("4. Ejecutar")
 

@@ -27,6 +27,9 @@ CLARO = {
     "e": "#8a5a00",
     "c": "#16794f",
     "c_soft": "#e3f3ea",
+    "calor_bajo": "#f19a90",
+    "calor_medio": "#f6d06a",
+    "calor_alto": "#86d19a",
 }
 
 OSCURO = {
@@ -46,6 +49,9 @@ OSCURO = {
     "e": "#ffc266",
     "c": "#4fe0a1",
     "c_soft": "#12291f",
+    "calor_bajo": "#93302f",
+    "calor_medio": "#80620f",
+    "calor_alto": "#1d7348",
 }
 
 _CSS = Template("""
@@ -56,6 +62,7 @@ _CSS = Template("""
         --bm-line: $line; --bm-line-strong: $line_strong; --bm-track: $track;
         --bm-accent: $accent; --bm-accent-hover: $accent_hover; --bm-accent-soft: $accent_soft;
         --bm-r: $r; --bm-e: $e; --bm-c: $c; --bm-c-soft: $c_soft;
+        --bm-calor-bajo: $calor_bajo; --bm-calor-medio: $calor_medio; --bm-calor-alto: $calor_alto;
         --bm-text: $ink; --bm-border: $line_strong;
         --bm-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
     }
@@ -168,7 +175,7 @@ _CSS = Template("""
         height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
         font-size: 0.85rem; font-weight: 500; font-variant-numeric: tabular-nums;
     }
-    .bm-celda-baja { background: color-mix(in srgb, var(--bm-e) 18%, transparent); color: var(--bm-e); }
+    .bm-celda-baja { font-weight: 700; }
     .bm-celda-vacia { background: var(--bm-track); color: var(--bm-muted); }
     .bm-chips { display: flex; flex-wrap: wrap; gap: 8px; }
     .bm-chip { padding: 4px 12px; border-radius: 99px; font-size: 0.82rem; background: var(--bm-track); color: var(--bm-ink2); }

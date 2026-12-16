@@ -905,9 +905,7 @@ def page_orquestador():
                                 "gguf_dir": gguf_dir}
             orchestrator.save_config(new_cfg)
             st.rerun()
-    # ---- 4. Ejecutar ----
-    st.subheader("4. Ejecutar")
-
+    # ---- Paso 4. Revisar y lanzar ----
     def _spawn():
         srv, started = orchestrator.start_server(cfg, log=lambda m: None)
         if not started:
@@ -941,34 +939,49 @@ def page_orquestador():
               "reasoning_effort": "" if effort_sel.startswith("(") else effort_sel,
               "judge_reps": int(judge_reps)}
 
-    if st.button("Ejecutar", type="primary"):
-        try:
-            if dry or alive:
-                _run_battery(params)
-            else:
-                st.session_state.oq_pending = True
-        except orchestrator.OrchestratorError as e:
-            st.error(str(e))
-
-    if st.session_state.oq_pending and not alive:
-        st.warning(f"No hay servidor activo en :{port} (ni llama.cpp ni Strata). ¿Arrancar llama-server ahora?")
-        c_ok, c_no = st.columns(2)
-        with c_ok:
-            go = st.button("Arrancar llama-server y ejecutar", type="primary")
-        with c_no:
-            cancel = st.button("Cancelar")
-        if cancel:
-            st.session_state.oq_pending = False
-            st.rerun()
-        if go:
-            st.session_state.oq_pending = False
+    with st.container(border=True):
+        if dry:
+            st.markdown(ui_tema.paso("4", "Revisar y lanzar", "Modo prueba"), unsafe_allow_html=True)
+        elif listo:
+            st.markdown(ui_tema.paso("4", "Revisar y lanzar", "Listo"), unsafe_allow_html=True)
+        else:
+            st.markdown(ui_tema.paso("4", "Revisar y lanzar", "Sin servidor", "aviso"),
+                        unsafe_allow_html=True)
+        st.markdown(ui_tema.kpis([
+            (nombres.get(batt, batt), "Bateria"),
+            (int(limit) if limit else "Todos", "Prompts"),
+            (int(judge_reps), "Juicios por prueba"),
+            ("Prueba" if dry else "Real", "Modo"),
+        ]), unsafe_allow_html=True)
+        if st.button("Lanzar bateria", type="primary", key="oq_run"):
             try:
-                srv, started = orchestrator.start_server(cfg, log=lambda m: None)
-                if started:
-                    srv.wait_ready(timeout=1800)
-                _run_battery(params)
+                if dry or alive:
+                    _run_battery(params)
+                else:
+                    st.session_state.oq_pending = True
             except orchestrator.OrchestratorError as e:
                 st.error(str(e))
+
+        if st.session_state.oq_pending and not alive:
+            st.warning(f"No hay servidor activo en :{port} (ni llama.cpp ni Strata). "
+                       "¿Arrancar llama-server ahora?")
+            c_ok, c_no = st.columns(2)
+            with c_ok:
+                go = st.button("Arrancar llama-server y lanzar", type="primary", key="oq_go")
+            with c_no:
+                cancel = st.button("Cancelar", key="oq_go_cancel")
+            if cancel:
+                st.session_state.oq_pending = False
+                st.rerun()
+            if go:
+                st.session_state.oq_pending = False
+                try:
+                    srv, started = orchestrator.start_server(cfg, log=lambda m: None)
+                    if started:
+                        srv.wait_ready(timeout=1800)
+                    _run_battery(params)
+                except orchestrator.OrchestratorError as e:
+                    st.error(str(e))
 
     if kill_all:
         st.session_state.oq_kill_pending = True
@@ -997,7 +1010,6 @@ def page_orquestador():
     if start_now:
         _spawn()
         st.rerun()
-
     # ---- 5. Progreso y log ----
     st.subheader("5. Progreso y log")
 

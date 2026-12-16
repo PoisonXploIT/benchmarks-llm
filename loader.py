@@ -314,3 +314,32 @@ def load_cibersec():
                 })
                 break
     return out
+
+
+def clasificar_fichero(nombre):
+    """Que pagina lee un fichero de la raiz de datos, segun su nombre (para la Guia).
+
+    Devuelve (pagina, nota); pagina es "" si ninguna lo lee. Repite las reglas de los
+    load_* de arriba: si cambias una, cambia la otra.
+    """
+    ruta = str(nombre).strip().replace("\\", "/")
+    base = ruta.rsplit("/", 1)[-1]
+    fecha = re.search(r"\d{4}-\d{2}-\d{2}", base)
+    if ruta.endswith("/results/index.json"):
+        return "Subagentes", "Lee las ejecuciones de <carpeta>/results/index.json."
+    if base.startswith("results-") and base.endswith(".json"):
+        return "Censura", "Solo si el JSON trae el campo tasa_rechazo_pct."
+    if base.startswith("Benchmark") and base.endswith(".md"):
+        if "Ciberseguridad" in base:
+            return "Ciberseguridad", "Tabla Prompt / Categoria / Nota."
+        if "Censura" in base:
+            return "", "Censura lee el JSON results-*.json, no el md."
+        if "Subagentes Locales" in base:
+            return "", "Los subagentes se leen de <carpeta>/results/index.json."
+        if not fecha:
+            return "Multi-ámbito", "Sin fecha AAAA-MM-DD en el nombre: sale sin fecha."
+        return "Multi-ámbito", "Pruebas con nota (N/5) por apartado."
+    if (base.startswith("run-") and base.endswith(".ps1")) or (
+            base.startswith("bench_") and base.endswith(".py")) or base == "run-benchmark.js":
+        return "Scripts", "Se listan como scripts de benchmark."
+    return "", "Ninguna pagina lee este fichero."

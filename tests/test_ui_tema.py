@@ -128,5 +128,26 @@ class TestComponentes(unittest.TestCase):
             self.assertEqual(escala[0], [0.0, ui_tema.colores(tema)["track"]])
             self.assertEqual(escala[-1], [1.0, ui_tema.colores(tema)["accent"]])
 
+    def test_hero_sin_titulo_ni_texto_no_pinta_huecos(self):
+        html = ui_tema.hero("Datos del 2026-12-16", "", "")
+        self.assertNotIn("<p>", html)
+        self.assertNotIn("bm-h1", html)
+        self.assertIn("<p>Texto</p>", ui_tema.hero("c", "T", "Texto"))
+
+    def test_series_distintas_y_legibles(self):
+        for tema in ("light", "dark"):
+            colores = ui_tema.series(tema)
+            self.assertEqual(colores[0], ui_tema.colores(tema)["accent"])
+            self.assertEqual(len(set(colores)), len(colores))
+            for c in colores:
+                self.assertGreaterEqual(contraste(c, ui_tema.colores(tema)["bg"]), 3.0, (tema, c))
+
+    def test_radar_con_fondo_transparente_y_rejilla_del_tema(self):
+        for tema in ("light", "dark"):
+            polar = ui_tema.polar(tema)
+            self.assertEqual(polar["bgcolor"], "rgba(0,0,0,0)")
+            self.assertEqual(polar["radialaxis"]["gridcolor"], ui_tema.colores(tema)["line_strong"])
+            self.assertEqual(polar["radialaxis"]["range"], [0, 100])
+
 if __name__ == "__main__":
     unittest.main()

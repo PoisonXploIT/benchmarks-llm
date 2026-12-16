@@ -123,10 +123,7 @@ def short_name(fuente):
 
 
 if USE_SNAPSHOT:
-    st.caption(
-        f"Modo snapshot: `{ACTIVE_SNAPSHOT.name}`. Los datos no se leen del vault "
-        "(actualiza el snapshot con `python export_snapshot.py`)."
-    )
+    # El modo snapshot ya se indica en el panel de estado de Resumen: aqui solo se para si falta.
     if not ACTIVE_SNAPSHOT.exists():
         st.error(
             f"No hay snapshot en `{ACTIVE_SNAPSHOT}`. Generalo en local con "

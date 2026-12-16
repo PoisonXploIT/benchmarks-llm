@@ -383,12 +383,6 @@ def escala_calor(tema):
     return [[0.0, p["calor_bajo"]], [0.5, p["calor_medio"]], [1.0, p["calor_alto"]]]
 
 
-def escala(tema):
-    """Escala continua para los mapas de calor de plotly: del fondo al acento del tema."""
-    p = colores(tema)
-    return [[0.0, p["track"]], [0.6, p["accent_soft"]], [1.0, p["accent"]]]
-
-
 # Colores de las series de un grafico (un modelo = un color). El primero es el acento.
 _SERIES = {
     "light": ["#1f5eff", "#d9480f", "#16794f", "#9c36b5", "#8a5a00", "#0b7285"],

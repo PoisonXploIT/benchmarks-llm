@@ -654,6 +654,55 @@ def page_scripts():
                        file_name=s["name"], mime="text/plain")
 
 
+def _guia_comprobaciones():
+    """Estado real de la instalacion para la Guia: (titulo, estado, tono, detalle)."""
+    cfg = orchestrator.load_config()
+    raiz = loader.ROOT
+    n_inf = len(list(raiz.glob("Benchmark*.md"))) if raiz.exists() else 0
+    if not raiz.exists():
+        datos = ("No existe", "aviso")
+    elif n_inf:
+        datos = (f"{n_inf} informes", "ok")
+    else:
+        datos = ("Sin informes", "aviso")
+
+    if os.environ.get("OQ_CLOUD_API_KEY") or os.environ.get("DEEPSEEK_API_KEY"):
+        clave = ("En variable de entorno", "ok")
+    elif orchestrator.secrets_api_key():
+        clave = ("En secrets.toml", "ok")
+    elif cfg["cloud"].get("api_key"):
+        clave = ("En config.json, en claro", "aviso")
+    else:
+        clave = ("Sin clave", "aviso")
+
+    base = str(cfg["cloud"].get("base_url", "")).strip()
+    host = base.split("//", 1)[-1].split("/", 1)[0] if base else ""
+    exe = str(cfg["llama"].get("server_exe", "")).strip()
+    if not exe:
+        servidor = ("Sin configurar", "aviso")
+    elif Path(exe).exists():
+        servidor = ("Encontrado", "ok")
+    else:
+        servidor = ("No existe", "aviso")
+    n_gguf = len(orchestrator.list_ggufs(cfg["llama"].get("gguf_dir", "")))
+
+    return [
+        ("Raiz de datos", *datos,
+         f"`{raiz}`. Se elige asi: env `OQ_DATA_ROOT`; si no, `data_root` de `config.json`; "
+         "si no, `data/` junto a la app."),
+        ("Ficheros que no se leen", f"{len(ignored)} ignorados" if ignored else "Ninguno",
+         "aviso" if ignored else "ok", "El detalle sale en Resumen, Estado de los datos."),
+        ("Clave del juez", *clave,
+         "Orden: env `OQ_CLOUD_API_KEY` (o `DEEPSEEK_API_KEY`), `.streamlit/secrets.toml` "
+         "seccion `[juez]`, `config.json`. La clave nunca se muestra."),
+        ("Endpoint del juez", host or "Sin configurar", "ok" if host else "aviso",
+         "Se configura en Orquestar, paso 3. Puedes validarlo abajo."),
+        ("llama-server", *servidor, "Se configura en Orquestar, paso 1."),
+        ("Modelos GGUF", f"{n_gguf} encontrados", "ok" if n_gguf else "aviso",
+         "Los `.gguf` de la carpeta `gguf_dir` de Orquestar."),
+    ], cfg
+
+
 def page_guia():
     st.markdown(ui_tema.cabecera(
         "07", "Guia",

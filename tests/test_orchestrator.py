@@ -41,6 +41,17 @@ class TestSSRF(unittest.TestCase):
     def test_loopback_permitido_si_se_declara_local(self):
         orchestrator.validate_cloud_url("http://127.0.0.1:8120", allow_local=True)
 
+    def test_lista_local_solo_permite_su_puerto(self):
+        permitidos = ["127.0.0.1:11434"]
+        orchestrator.validate_cloud_url("http://127.0.0.1:11434/v1", allow_local=permitidos)
+        with self.assertRaises(orchestrator.OrchestratorError):
+            orchestrator.validate_cloud_url("http://127.0.0.1:8120/v1", allow_local=permitidos)
+
+    def test_lista_local_no_abre_la_red(self):
+        with self.assertRaises(orchestrator.OrchestratorError):
+            orchestrator.validate_cloud_url("http://192.168.1.5:11434/v1",
+                                            allow_local=["192.168.1.5:11434"])
+
     def test_rangos_privados_y_link_local_bloqueados(self):
         for url in ("http://10.0.0.5/v1", "http://192.168.1.1/v1",
                     "http://169.254.169.254/v1", "http://[::1]/v1"):

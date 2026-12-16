@@ -424,5 +424,27 @@ class TestMatarYGuardar(unittest.TestCase):
                 orchestrator.CONFIG_PATH = orig
 
 
+class TestRegistro(unittest.TestCase):
+    """R4: registro rotativo, sin duplicar manejadores y sin fichero hasta el primer mensaje."""
+
+    def test_registro_rota_y_escribe(self):
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / "o.log"
+            lg = orchestrator.crear_registro(ruta, "benchmarks.prueba")
+            try:
+                self.assertIs(lg, orchestrator.crear_registro(ruta, "benchmarks.prueba"))
+                self.assertEqual(len(lg.handlers), 1)
+                h = lg.handlers[0]
+                self.assertEqual((h.maxBytes, h.backupCount), (1_000_000, 3))
+                self.assertFalse(ruta.exists())
+                lg.info("bateria de prueba")
+                h.flush()
+                self.assertIn("INFO bateria de prueba", ruta.read_text(encoding="utf-8"))
+            finally:
+                for h in list(lg.handlers):
+                    h.close()
+                    lg.removeHandler(h)
+
+
 if __name__ == "__main__":
     unittest.main()

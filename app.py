@@ -431,13 +431,17 @@ def page_multi():
             return
         sub_dm = dm[dm["run"].isin(cmp_models)]
         radar = go.Figure()
-        for m in cmp_models:
+        colores_serie = ui_tema.series(_THEME)
+        for i, m in enumerate(cmp_models):
             fila = sub_dm[sub_dm["run"] == m].set_index("domain")["pct"]
             vals = [float(fila[d]) if d in fila.index else None for d in doms]
+            color = colores_serie[i % len(colores_serie)]
             radar.add_trace(go.Scatterpolar(r=vals + vals[:1], theta=doms + doms[:1],
-                                            name=m, connectgaps=False))
-        radar.update_layout(polar=dict(radialaxis=dict(visible=True, range=[0, 100])),
-                            height=420, showlegend=True)
+                                            name=m, connectgaps=False,
+                                            line=dict(color=color, width=2),
+                                            marker=dict(color=color, size=6)))
+        radar.update_layout(polar=ui_tema.polar(_THEME), height=460, showlegend=True,
+                            legend=dict(orientation="h", y=-0.12, x=0.5, xanchor="center"))
         with st.container(border=True):
             st.markdown('<div class="bm-h2">% de acierto por dominio</div>', unsafe_allow_html=True)
             st.plotly_chart(radar, width="stretch")

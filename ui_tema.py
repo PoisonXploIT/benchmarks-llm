@@ -224,7 +224,9 @@ def pct(valor):
 
 
 def hero(cap, titulo, texto, destacado=None):
-    """Cabecera de pagina. destacado = (etiqueta, valor) o None."""
+    """Cabecera de pagina. destacado = (etiqueta, valor) o None. titulo o texto vacios no se pintan."""
+    h1 = f'<div class="bm-h1">{escape(titulo)}</div>' if titulo else ""
+    parrafo = f"<p>{escape(texto)}</p>" if texto else ""
     extra = ""
     if destacado:
         extra = (
@@ -236,7 +238,7 @@ def hero(cap, titulo, texto, destacado=None):
         )
     return (
         f'<div class="bm-hero"><div class="bm-hero-txt"><div class="bm-cap" style="color: var(--bm-accent)">'
-        f'{escape(cap)}</div><div class="bm-h1">{escape(titulo)}</div><p>{escape(texto)}</p></div>{extra}</div>'
+        f'{escape(cap)}</div>{h1}{parrafo}</div>{extra}</div>'
     )
 
 
@@ -368,3 +370,27 @@ def escala(tema):
     """Escala continua para los mapas de calor de plotly: del fondo al acento del tema."""
     p = colores(tema)
     return [[0.0, p["track"]], [0.6, p["accent_soft"]], [1.0, p["accent"]]]
+
+
+# Colores de las series de un grafico (un modelo = un color). El primero es el acento.
+_SERIES = {
+    "light": ["#1f5eff", "#d9480f", "#16794f", "#9c36b5", "#8a5a00", "#0b7285"],
+    "dark": ["#7aa7ff", "#ff922b", "#4fe0a1", "#da77f2", "#ffc266", "#66d9e8"],
+}
+
+
+def series(tema):
+    """Colores para las series de un grafico, legibles sobre el fondo del tema."""
+    return list(_SERIES["dark" if tema == "dark" else "light"])
+
+
+def polar(tema):
+    """Estilo del radar de plotly (layout polar): fondo transparente y rejilla del tema."""
+    p = colores(tema)
+    eje = {"gridcolor": p["line_strong"], "linecolor": p["line_strong"]}
+    return {
+        "bgcolor": "rgba(0,0,0,0)",
+        "radialaxis": {"visible": True, "range": [0, 100], "angle": 90, "tickangle": 90,
+                       "tickfont": {"color": p["muted"], "size": 11}, **eje},
+        "angularaxis": {"tickfont": {"color": p["ink2"], "size": 13}, **eje},
+    }

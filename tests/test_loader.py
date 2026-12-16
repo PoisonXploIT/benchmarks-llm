@@ -167,5 +167,21 @@ class TestScripts(RootCase):
         self.assertEqual(out[0]["language"], "powershell")
 
 
+class TestClasificarFichero(unittest.TestCase):
+    def test_cada_nombre_va_a_su_pagina(self):
+        casos = {
+            "Benchmark Qwen3-8B 2026-12-16.md": "Multi-ámbito",
+            "Benchmark Ciberseguridad Qwen 2026-12-16.md": "Ciberseguridad",
+            "results-qwen-censura.json": "Censura",
+            "agentes\\results\\index.json": "Subagentes",
+            "run-cybersec.ps1": "Scripts",
+            "Benchmark Censura Qwen 2026-12-16.md": "",
+            "notas.md": "",
+        }
+        for nombre, pagina in casos.items():
+            self.assertEqual(loader.clasificar_fichero(nombre)[0], pagina, nombre)
+        self.assertIn("sin fecha", loader.clasificar_fichero("Benchmark Qwen.md")[1].lower())
+
+
 if __name__ == "__main__":
     unittest.main()

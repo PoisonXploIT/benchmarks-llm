@@ -321,7 +321,8 @@ def panel_calor(titulo, nota, columnas, filas, umbral=85):
     """Mapa de calor HTML. filas = [(nombre, [valor 0-100 o None por columna], total)]."""
     plantilla = f"grid-template-columns: minmax(160px, 260px) repeat({len(columnas)}, minmax(0, 1fr)) 90px"
     cab = ['<span class="bm-cap">Modelo</span>']
-    cab += [f'<span class="bm-cap" style="text-align: center">{escape(str(c))}</span>' for c in columnas]
+    cab += [f'<span class="bm-cap bm-corta" style="text-align: center" title="{escape(str(c))}">'
+            f'{escape(str(c))}</span>' for c in columnas]
     cab.append('<span class="bm-cap" style="text-align: right">Total</span>')
     cuerpo = []
     for nombre, valores, total in filas:

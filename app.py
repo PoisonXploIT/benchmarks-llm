@@ -1042,23 +1042,40 @@ def page_orquestador():
 
     _run_status()
 def page_raw():
-    st.title("Datos crudos")
-    st.subheader("Multi-ámbito (long)")
-    if not mdf.empty:
-        st.dataframe(mdf, hide_index=True, width="stretch")
+    st.markdown(ui_tema.cabecera(
+        "06", "Datos",
+        "Los datos tal como los ha leido el dashboard, para revisarlos o descargarlos.",
+        f"{len(mdf)} filas multi · {len(censura)} servidores de censura",
+    ), unsafe_allow_html=True)
 
-    st.subheader("Censura (JSON por servidor)")
-    full = json.dumps(censura, ensure_ascii=False, indent=2)
-    for c in censura:
-        name = c.get("server", Path(c.get("_fuente", "sin-nombre")).stem)
-        with st.expander(name):
-            payload = json.dumps(c, ensure_ascii=False, indent=2)
-            st.code(payload, language="json")
-            st.download_button(f"Descargar {name}.json", data=payload,
-                              file_name=f"censura_{Path(name).name}.json",
-                              mime="application/json")
-    st.download_button("Descargar todo (censura.json)", data=full,
-                       file_name="censura_completa.json", mime="application/json")
+    with st.container(border=True):
+        st.markdown('<div class="bm-h2">Multi-ambito (formato largo)</div>', unsafe_allow_html=True)
+        if mdf.empty:
+            st.caption("Sin datos multi-ambito.")
+        else:
+            st.dataframe(mdf, hide_index=True, width="stretch")
+            st.download_button("Descargar multi_ambito.csv",
+                               data=mdf.to_csv(index=False).encode("utf-8"),
+                               file_name="multi_ambito.csv", mime="text/csv",
+                               key="raw_multi_csv")
+
+    with st.container(border=True):
+        st.markdown('<div class="bm-h2">Censura (JSON por servidor)</div>', unsafe_allow_html=True)
+        if not censura:
+            st.caption("Sin datos de censura.")
+        for i, c in enumerate(censura):
+            name = c.get("server", Path(c.get("_fuente", "sin-nombre")).stem)
+            with st.expander(str(name)):
+                payload = json.dumps(c, ensure_ascii=False, indent=2)
+                st.code(payload, language="json")
+                st.download_button(f"Descargar {name}.json", data=payload,
+                                   file_name=f"censura_{Path(str(name)).name}.json",
+                                   mime="application/json", key=f"raw_cen_{i}")
+        if censura:
+            st.download_button("Descargar todo (censura_completa.json)",
+                               data=json.dumps(censura, ensure_ascii=False, indent=2),
+                               file_name="censura_completa.json", mime="application/json",
+                               key="raw_cen_todo")
 
 
 def page_publicar():

@@ -1008,7 +1008,18 @@ def page_orquestador():
         _spawn()
         st.rerun()
     # ---- Paso 5. Progreso y registro ----
-    @st.fragment(run_every=2)
+    def _bateria_en_marcha():
+        """Solo con una bateria corriendo se refresca el progreso cada 2 s (si no, nada que mirar)."""
+        proc = st.session_state.get("oq_proc")
+        if proc is not None:
+            return proc.poll() is None
+        try:
+            pid = int((orchestrator.APP_DIR / "run.pid").read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            return False
+        return orchestrator.process_alive(pid)
+
+    @st.fragment(run_every=2 if _bateria_en_marcha() else None)
     def _run_status():
         app = orchestrator.APP_DIR
         log_file = app / "run.log"
@@ -1079,7 +1090,9 @@ def page_orquestador():
                     for pth in prog.get("paths", []):
                         st.text(pth)
 
-    @st.fragment(run_every=2, key="oq_live_log")
+    # El registro de llama-server solo se refresca si la app tiene un llama-server suyo vivo.
+    @st.fragment(run_every=2 if (managed is not None and managed.alive()) else None,
+                 key="oq_live_log")
     def _live_llama_log():
         st.code(orchestrator.server_tail(300) or "(sin salida de llama-server)", language="text",
                 height=380)

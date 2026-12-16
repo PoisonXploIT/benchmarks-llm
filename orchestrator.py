@@ -6,12 +6,14 @@ Solo stdlib. Config persistida en app/config.json.
 Raiz de datos: env OQ_DATA_ROOT (por defecto el padre de app/).
 """
 import collections
+import http.client
 import ipaddress
 import json
 import os
 import re
 import shlex
 import socket
+import ssl
 import subprocess
 import threading
 import time
@@ -838,6 +840,59 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 _OPENER = urllib.request.build_opener(_NoRedirectHandler)
+
+
+class _ConexionHTTPFijada(http.client.HTTPConnection):
+    """Conexion a una IP ya validada, sin volver a resolver el nombre (anti DNS rebinding).
+    La cabecera Host sigue llevando el nombre original."""
+
+    def __init__(self, host, ips, port, timeout):
+        super().__init__(host, port, timeout=timeout)
+        self._ips = list(ips)
+
+    def _socket_fijado(self):
+        ultimo = OSError("sin IP validada para el juez")
+        for ip in self._ips:
+            try:
+                return socket.create_connection((ip, self.port), self.timeout)
+            except OSError as e:
+                ultimo = e
+        raise ultimo
+
+    def connect(self):
+        self.sock = self._socket_fijado()
+
+
+class _ConexionHTTPSFijada(_ConexionHTTPFijada):
+    """Igual, con TLS: el certificado se comprueba contra el nombre, no contra la IP."""
+
+    def __init__(self, host, ips, port, timeout):
+        super().__init__(host, ips, port, timeout)
+        self._ctx = ssl.create_default_context()
+
+    def connect(self):
+        self.sock = self._ctx.wrap_socket(self._socket_fijado(), server_hostname=self.host)
+
+
+def _post_juez(url, ips, cuerpo, cabeceras, timeout):
+    """POST al juez por una de las IP validadas. Sin proxy ni redirecciones: una 3xx es error."""
+    u = urllib.parse.urlsplit(url)
+    puerto = u.port or (443 if u.scheme == "https" else 80)
+    clase = _ConexionHTTPSFijada if u.scheme == "https" else _ConexionHTTPFijada
+    conn = clase(u.hostname, ips, puerto, timeout)
+    try:
+        conn.request("POST", (u.path or "/") + (f"?{u.query}" if u.query else ""),
+                     body=cuerpo, headers=cabeceras)
+        r = conn.getresponse()
+        datos = r.read()
+    finally:
+        conn.close()
+    if 300 <= r.status < 400:
+        raise OrchestratorError(
+            f"Redireccion bloqueada ({r.status}): el endpoint del juez no debe redirigir.")
+    if r.status >= 400:
+        raise OrchestratorError(f"El juez respondio HTTP {r.status}.")
+    return json.loads(datos)
 
 
 def _cloud_call(cfg, system, user, timeout=300):

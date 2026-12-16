@@ -77,6 +77,16 @@ class TestComponentes(unittest.TestCase):
             self.assertNotIn("<script>", html)
             self.assertIn("&lt;script&gt;", html)
 
+    def test_paso_marca_el_tono_y_escapa(self):
+        html = ui_tema.paso("1", "<b>Servidor</b>", "Listo")
+        self.assertIn("bm-paso-ok", html)
+        self.assertNotIn("<b>", html)
+        self.assertIn("bm-paso-aviso", ui_tema.paso("3", "Juez", "Falta configurar", "aviso"))
+        neutro = ui_tema.paso("5", "Progreso", "Sin bateria", "neutro")
+        self.assertNotIn("bm-paso-ok", neutro)
+        self.assertNotIn("bm-paso-aviso", neutro)
+        self.assertNotIn("bm-pill", ui_tema.paso("2", "Bateria"))
+
     def test_porcentaje_con_coma(self):
         self.assertEqual(ui_tema.pct(97.56), "97,6 %")
         self.assertEqual(ui_tema.pct(100), "100,0 %")

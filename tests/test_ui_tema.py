@@ -122,11 +122,24 @@ class TestComponentes(unittest.TestCase):
         self.assertEqual(html.count("bm-celda-vacia"), 1)
         self.assertIn("85,0 %", html)
 
-    def test_escala_va_del_fondo_al_acento(self):
+    def test_escala_calor_de_rojo_a_verde(self):
         for tema in ("light", "dark"):
-            escala = ui_tema.escala(tema)
-            self.assertEqual(escala[0], [0.0, ui_tema.colores(tema)["track"]])
-            self.assertEqual(escala[-1], [1.0, ui_tema.colores(tema)["accent"]])
+            p = ui_tema.colores(tema)
+            self.assertEqual(ui_tema.escala_calor(tema), [
+                [0.0, p["calor_bajo"]], [0.5, p["calor_medio"]], [1.0, p["calor_alto"]]])
+
+    def test_calor_legible_en_los_dos_temas(self):
+        for tema in ("light", "dark"):
+            p = ui_tema.colores(tema)
+            for clave in ("calor_bajo", "calor_medio", "calor_alto"):
+                self.assertGreaterEqual(contraste(p["ink"], p[clave]), 4.5, (tema, clave))
+
+    def test_color_calor_por_tramos(self):
+        self.assertIn("medio) 0%, var(--bm-calor-bajo)", ui_tema.color_calor(0))
+        self.assertIn("medio) 100%, var(--bm-calor-bajo)", ui_tema.color_calor(50))
+        self.assertIn("alto) 60%, var(--bm-calor-medio)", ui_tema.color_calor(80))
+        self.assertEqual(ui_tema.color_calor(150), ui_tema.color_calor(100))
+        self.assertEqual(ui_tema.color_calor(-5), ui_tema.color_calor(0))
 
     def test_hero_sin_titulo_ni_texto_no_pinta_huecos(self):
         html = ui_tema.hero("Datos del 2026-12-16", "", "")

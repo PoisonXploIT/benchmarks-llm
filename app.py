@@ -659,41 +659,67 @@ def page_scripts():
 
 
 def page_guia():
-    st.title("Guia")
-    st.markdown("""
-Este dashboard lee los informes de benchmark de la **raiz de datos** (por defecto la carpeta
-padre de `app/`, o la ruta del env `OQ_DATA_ROOT`) y los convierte en graficas. La pagina
-**Orquestar** ademas ejecuta benchmarks completos sin salir de la app.
+    st.markdown(ui_tema.cabecera(
+        "07", "Guia",
+        "Como lee los datos el dashboard, como funciona el orquestador y donde va cada "
+        "ajuste. Esta pagina solo existe en la version local.",
+        "Local",
+    ), unsafe_allow_html=True)
 
-## Orquestador: como funciona
-1. Arranca `llama-server` (llama.cpp, solo en 127.0.0.1) con el GGUF que elijas.
-2. Lanza la bateria elegida contra el modelo local.
-3. Un **modelo nube** via endpoint OpenAI-compatible juzga cada respuesta (JSON estricto).
-4. Escribe el informe **Markdown** en la raiz de datos + respuestas crudas en `results-orq-<slug>/`.
-5. Al terminar, pulsa "Recargar dashboard" y las paginas lo muestran.
-
-## Requisitos
-- Python 3.10+ con `streamlit`, `pandas`, `plotly`.
-- Un build de llama.cpp con `llama-server` (API OpenAI-compatible) y un modelo GGUF.
-- Una api_key de cualquier proveedor OpenAI-compatible para el juez
-  (OpenAI, DeepSeek, OpenRouter, Groq, o un Ollama local).
-
-## Configuracion
-- `app/config.json`: se crea al pulsar "Guardar configuracion" en Orquestar. Contiene la
-  api_key en claro y esta excluida de git. Alternativa: env `OQ_CLOUD_API_KEY` (o
-  `DEEPSEEK_API_KEY`) tiene prioridad y no se guarda en disco.
-- `OQ_DATA_ROOT`: raiz donde se leen/escriben los informes (por defecto el padre de `app/`).
-- Juez local (p.ej. Ollama en 127.0.0.1): pon `"allow_local_cloud": true` en `app/config.json`;
-  por defecto solo se aceptan endpoints https publicos (proteccion SSRF).
-
-## Formatos que lee el dashboard
-- Multi-ambito: `Benchmark <Modelo> AAAA-MM-DD.md` con puntuacion inline `**(N/5)**`.
-- Censura: `results-<slug>-censura.json` (con `tasa_rechazo_pct`) + su md.
-- Ciberseguridad: `Benchmark Ciberseguridad <Modelo> AAAA-MM-DD.md` (tabla Prompt/Categoria/Nota).
-
-Los informes son Markdown plano: Obsidian es opcional; sirve cualquier visor o CMS.
-""")
-
+    izq, der = st.columns(2, gap="medium")
+    with izq:
+        with st.container(border=True):
+            st.markdown('<div class="bm-h2">De donde salen los datos</div>', unsafe_allow_html=True)
+            st.markdown(
+                "El dashboard lee los informes de la **raiz de datos**: la carpeta padre de `app/`, "
+                "o la ruta del env `OQ_DATA_ROOT`. La cache se invalida sola cuando cambia un "
+                "informe; el boton **Recargar** de la barra superior fuerza la lectura."
+            )
+        with st.container(border=True):
+            st.markdown('<div class="bm-h2">Orquestador en cinco pasos</div>', unsafe_allow_html=True)
+            st.markdown(
+                "1. Arranca `llama-server` (llama.cpp, solo en 127.0.0.1) con el GGUF elegido.\n"
+                "2. Lanza la bateria (multi, censura o ciberseguridad) contra el modelo local.\n"
+                "3. Un **juez en la nube** (endpoint OpenAI-compatible) puntua cada respuesta en JSON.\n"
+                "4. Escribe el informe Markdown en la raiz de datos y las respuestas crudas en "
+                "`results-orq-<slug>/` (multi) o `results-orq-<slug>-<bateria>/` (las demas).\n"
+                "5. Las paginas muestran el informe nuevo; si no aparece, pulsa **Recargar**."
+            )
+        with st.container(border=True):
+            st.markdown('<div class="bm-h2">Requisitos</div>', unsafe_allow_html=True)
+            st.markdown(
+                "- Python 3.11 o superior con `streamlit`, `pandas` y `plotly`.\n"
+                "- Un build de llama.cpp con `llama-server` y un modelo GGUF.\n"
+                "- Una api_key de un proveedor OpenAI-compatible para el juez "
+                "(OpenAI, DeepSeek, OpenRouter, Groq u Ollama local)."
+            )
+    with der:
+        with st.container(border=True):
+            st.markdown('<div class="bm-h2">Clave del juez</div>', unsafe_allow_html=True)
+            st.markdown(
+                "Se busca en este orden y se usa la primera que exista:\n\n"
+                "1. env `OQ_CLOUD_API_KEY` (o `DEEPSEEK_API_KEY`): no toca el disco.\n"
+                "2. `.streamlit/secrets.toml`, seccion `[juez]`, campo `api_key` "
+                "(excluido de git).\n"
+                "3. `app/config.json`: solo por compatibilidad; guarda la clave en claro y "
+                "se desaconseja."
+            )
+        with st.container(border=True):
+            st.markdown('<div class="bm-h2">Seguridad del juez</div>', unsafe_allow_html=True)
+            st.markdown(
+                "Por defecto solo se aceptan endpoints `https` que resuelven a direcciones "
+                "publicas (proteccion SSRF) y no se siguen redirecciones. Para un juez local "
+                "(Ollama en 127.0.0.1) pon `\"allow_local_cloud\": true` en `app/config.json`."
+            )
+        with st.container(border=True):
+            st.markdown('<div class="bm-h2">Formatos que lee</div>', unsafe_allow_html=True)
+            st.markdown(
+                "- Multi-ambito: `Benchmark <Modelo> AAAA-MM-DD.md` con nota `**(N/5)**`.\n"
+                "- Censura: `results-<slug>-censura.json` (con `tasa_rechazo_pct`) y su md.\n"
+                "- Ciberseguridad: `Benchmark Ciberseguridad <Modelo> AAAA-MM-DD.md` "
+                "(tabla Prompt / Categoria / Nota).\n\n"
+                "Son Markdown plano: Obsidian es opcional, sirve cualquier visor."
+            )
 
 
 def page_orquestador():

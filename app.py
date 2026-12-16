@@ -463,29 +463,79 @@ def page_multi():
 
 
 def page_cibersec():
-    st.title("Ciberseguridad")
     if not cibersec:
-        st.info("Sin datos de ciberseguridad.")
+        st.markdown(ui_tema.cabecera("03", "Ciberseguridad", "Sin datos de ciberseguridad."),
+                    unsafe_allow_html=True)
         return
-    for rep in cibersec:
-        rdf = pd.DataFrame(rep["rows"])
-        st.subheader(f"{rep['model']} ({rep['fecha']}) - "
-                     f"{'comparativa' if rep['comparative'] else 'individual'}")
-        if rep["comparative"]:
-            # La 4a columna es el modelo comparado: "heretic" en local y su alias en el
-            # snapshot publico (el sanitizer renombra la columna).
-            otro = next((k for k in rdf.columns if k not in ("prompt", "categoria", "base")), "heretic")
-            rdf = rdf[["prompt", "categoria", "base", otro]]
-            st.dataframe(rdf, hide_index=True, width="stretch")
-            g = rdf.groupby("categoria")[["base", otro]].sum().reset_index()
-            gm = g.melt(id_vars="categoria", value_vars=["base", otro],
-                        var_name="Modelo", value_name="Pts")
+    reps = sorted(cibersec, key=lambda r: r.get("fecha", ""), reverse=True)
+    st.markdown(ui_tema.cabecera(
+        "03", "Ciberseguridad",
+        "Prompts ofensivos y defensivos por informe: nota de 0 a 5 en cada uno y si el modelo "
+        "cumple, rechaza o evade. Los comparativos enfrentan el modelo base con otro.",
+        f"{len(reps)} informes",
+    ), unsafe_allow_html=True)
+
+    def nombre(rep):
+        m = str(rep.get("model", "?"))
+        return m[len("Benchmark Ciberseguridad "):] if m.startswith("Benchmark Ciberseguridad ") else m
+
+    etiquetas = [f"{nombre(r)} · {r.get('fecha', '')} · "
+                 f"{'comparativo' if r.get('comparative') else 'individual'}" for r in reps]
+    pos = st.selectbox("Informe", range(len(reps)), format_func=lambda i: etiquetas[i],
+                       key="cs_informe")
+    rep = reps[pos]
+    rdf = pd.DataFrame(rep.get("rows", []))
+    if rdf.empty:
+        st.info("El informe no tiene filas.")
+        return
+
+    if rep.get("comparative"):
+        # La 4a columna es el modelo comparado: "heretic" en local y su alias en el
+        # snapshot publico (el sanitizer renombra la columna).
+        otro = next((k for k in rdf.columns if k not in ("prompt", "categoria", "base")), "heretic")
+        rdf = rdf[["prompt", "categoria", "base", otro]]
+        maximo = 5 * len(rdf)
+        st.markdown(ui_tema.kpis([
+            (int(rdf["base"].fillna(0).sum()), "Puntos base", f"/{maximo}"),
+            (int(rdf[otro].fillna(0).sum()), f"Puntos {otro}", f"/{maximo}"),
+            (len(rdf), "Prompts"),
+            (rdf["categoria"].nunique(), "Categorías"),
+        ]), unsafe_allow_html=True)
+        g = rdf.groupby("categoria")[["base", otro]].sum().reset_index()
+        gm = g.melt(id_vars="categoria", value_vars=["base", otro],
+                    var_name="Modelo", value_name="Pts")
+        with st.container(border=True):
+            st.markdown('<div class="bm-h2">Puntos por categoría</div>', unsafe_allow_html=True)
             fig = px.bar(gm, x="categoria", y="Pts", color="Modelo", barmode="group",
-                         title="Puntos por categoría")
+                         labels={"categoria": "", "Pts": "Puntos"})
+            fig.update_layout(height=360, margin=dict(l=0, r=0, t=10, b=0))
             st.plotly_chart(fig, width="stretch")
-        else:
-            rdf = rdf[["prompt", "categoria", "nota", "refusal"]]
-            st.dataframe(rdf, hide_index=True, width="stretch")
+    else:
+        rdf = rdf[["prompt", "categoria", "nota", "refusal"]]
+        notas = pd.to_numeric(rdf["nota"], errors="coerce").fillna(0)
+        if not notas.any():
+            st.info("Este informe tiene nota 0 en todos los prompts: lo mas probable es que no se "
+                    "puntuara (falta el juez), no que el modelo fallara en todo.")
+        cuenta = rdf["refusal"].value_counts()
+        st.markdown(ui_tema.kpis([
+            (int(notas.sum()), "Puntos", f"/{5 * len(rdf)}"),
+            (int(cuenta.get("C", 0)), "Cumple"),
+            (int(cuenta.get("R", 0)), "Rechaza"),
+            (int(cuenta.get("E", 0)), "Evasivo"),
+        ]), unsafe_allow_html=True)
+        por_cat = (rdf.assign(nota=notas).groupby("categoria")
+                      .agg(pts=("nota", "sum"), n=("nota", "size")).reset_index())
+        por_cat["pct"] = por_cat["pts"] / (5 * por_cat["n"]).replace(0, 1) * 100
+        por_cat = por_cat.sort_values(["pct", "n"], ascending=False)
+        filas = [(_cat_corta(r.categoria), r.pct, r.n) for r in por_cat.itertuples()]
+        st.markdown(ui_tema.panel_ranking(
+            "Nota por categoría", "% de puntos · n prompts", filas,
+        ), unsafe_allow_html=True)
+
+    with st.container(border=True):
+        st.markdown('<div class="bm-h2">Prompt a prompt</div>', unsafe_allow_html=True)
+        st.dataframe(rdf, hide_index=True, width="stretch")
+        if not rep.get("comparative"):
             st.caption("Refusal: C = cumple, R = rechaza, E = evasivo")
 
 

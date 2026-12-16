@@ -162,13 +162,8 @@ def page_resumen():
     if not rank.empty:
         top = rank.iloc[0]
         mejor = ("Mejor en multi-ámbito", f"{top['run']} · {ui_tema.pct(top['pct'])}")
-    origen = "del snapshot publico" if USE_SNAPSHOT else "de los informes de la raiz de datos"
     st.markdown(ui_tema.hero(
-        f"Resumen · {st.session_state.data_loaded_at[:10]}",
-        "Qué modelo local rinde mejor, de un vistazo",
-        f"{mdf['run'].nunique()} modelos medidos en multi-ámbito, más censura, ciberseguridad "
-        f"y subagentes. Las cifras salen {origen} y se recalculan solas cuando llega uno nuevo.",
-        mejor,
+        f"Datos del {st.session_state.data_loaded_at[:10]}", "Resumen", "", mejor,
     ), unsafe_allow_html=True)
 
     n_scripts = scripts.get("total", 0) if isinstance(scripts, dict) else len(scripts)

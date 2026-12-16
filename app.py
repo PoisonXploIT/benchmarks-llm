@@ -724,24 +724,21 @@ def page_guia():
 
 def page_orquestador():
     if READ_ONLY:
-        st.title("Orquestar (no disponible en el deploy)")
-        st.info(
-            "El orquestador arranca llama-server en la maquina local y lanza la bateria contra "
-            "el modelo. En un servidor remoto no hay GPU ni GGUF, y la api_key no debe viajar "
-            "a la infraestructura publica. La vista de resultados (Resumen, Multi-ámbito, "
-            "Censura, Subagentes) si funciona: lee el snapshot generado con "
-            "`python export_snapshot.py`."
-        )
+        st.markdown(ui_tema.cabecera(
+            "08", "Orquestar",
+            "No disponible en la version publica: el orquestador arranca llama-server en la "
+            "maquina local y la clave del juez no debe viajar a un servidor publico. Las paginas "
+            "de resultados si funcionan: leen el snapshot de `python export_snapshot.py`.",
+            "Solo local",
+        ), unsafe_allow_html=True)
         return
 
-    st.title("Orquestador")
-    st.caption(
-        "Arranca llama-server (o usa tal cual un servidor Strata que ya este escuchando en el "
-        "puerto), lanza la bateria elegida contra el modelo local, un modelo nube (cualquier "
-        "endpoint OpenAI-compatible) juzga cada respuesta y redacta el informe Markdown en la "
-        "raiz de datos. El dashboard lo recoge al recargar. Con Strata no se arranca ni se para "
-        "el motor: eso lo hace su .bat/icono."
-    )
+    st.markdown(ui_tema.cabecera(
+        "08", "Orquestar",
+        "Lanzar una bateria en cinco pasos: servidor, bateria, juez, revisar y seguir el "
+        "progreso. El informe Markdown va a la raiz de datos y las paginas lo recogen solas.",
+        "Local",
+    ), unsafe_allow_html=True)
 
     cfg = orchestrator.load_config()
     c_cfg, l_cfg = cfg["cloud"], cfg["llama"]
@@ -749,55 +746,62 @@ def page_orquestador():
         if _k not in st.session_state:
             st.session_state[_k] = False
 
-    # ---- 1. Estado del servidor: lo primero, porque condiciona todo lo demas ----
-    with st.container(border=True):
-        st.subheader("1. Estado del servidor")
-        port = int(st.session_state.get("oq_port", l_cfg.get("port", 8120)))
-        sinfo = orchestrator.strata_info(port)
-        alive = orchestrator.server_alive(port, exe_hint=l_cfg.get("server_exe", ""))
-        managed = orchestrator.get_server()
-        loading = (not alive) and managed is not None and managed.alive()
-        if alive and st.session_state.oq_pending:
-            st.session_state.oq_pending = False
+    # ---- Paso 1. Servidor: lo primero, porque condiciona todo lo demas ----
+    port = int(st.session_state.get("oq_port", l_cfg.get("port", 8120)))
+    sinfo = orchestrator.strata_info(port)
+    alive = orchestrator.server_alive(port, exe_hint=l_cfg.get("server_exe", ""))
+    managed = orchestrator.get_server()
+    loading = (not alive) and managed is not None and managed.alive()
+    listo = bool(sinfo) or alive
+    if alive and st.session_state.oq_pending:
+        st.session_state.oq_pending = False
 
-        col_state, col_start, col_kill = st.columns([3, 1, 1])
-        with col_state:
-            if sinfo:
-                st.success(f"Servidor Strata ACTIVO en :{port} - modelo `{sinfo.get('model') or '?'}`"
-                           + (f" (ctx {sinfo['ctx']})" if sinfo.get("ctx") else ""))
-                st.caption("Se usa tal cual: la app NO lo arranca ni lo para. Lo gobierna el "
-                           "lanzador del motor (.bat / icono del escritorio). La bateria se lanza "
-                           "contra el igual que contra un llama-server.")
-            elif alive:
-                model_live = orchestrator.server_model_name(port)
-                st.success(f"llama-server ACTIVO en :{port}" +
-                           (f" - modelo `{model_live}`" if model_live else ""))
-            elif loading:
-                st.info("Cargando llama-server... (ver log en vivo, apartado 5)")
-            else:
-                st.warning(f"Sin servidor activo en :{port}")
-            gguf_cur = l_cfg.get("gguf", "")
-            st.caption(("GGUF de llama.cpp (no se usa con Strata): " if sinfo else "GGUF configurado: ")
-                       + f"`{Path(gguf_cur).name if gguf_cur else '(sin GGUF)'}`")
-            checked = orchestrator.alive_checked_at(port)
-            if checked:
-                st.caption(f"Comprobado hace {int(time.time() - checked)} s "
-                           f"(cache {int(orchestrator.ALIVE_TTL)} s: comprobar un puerto cerrado "
-                           "cuesta ~2 s en Windows).")
-        with col_start:
-            start_now = st.button("Arrancar llama-server", disabled=bool(sinfo),
+    with st.container(border=True):
+        if listo:
+            st.markdown(ui_tema.paso("1", "Servidor", "Listo"), unsafe_allow_html=True)
+        elif loading:
+            st.markdown(ui_tema.paso("1", "Servidor", "Cargando", "aviso"), unsafe_allow_html=True)
+        else:
+            st.markdown(ui_tema.paso("1", "Servidor", "Sin servidor", "aviso"), unsafe_allow_html=True)
+        gguf_cur = l_cfg.get("gguf", "")
+        detalle = []
+        if sinfo:
+            st.markdown(f"**Strata activo en :{port}**")
+            detalle.append(f"modelo `{sinfo.get('model') or '?'}`")
+            if sinfo.get("ctx"):
+                detalle.append(f"ctx {sinfo['ctx']}")
+        elif alive:
+            st.markdown(f"**llama-server activo en :{port}**")
+            model_live = orchestrator.server_model_name(port)
+            if model_live:
+                detalle.append(f"modelo `{model_live}`")
+        elif loading:
+            st.markdown("**Cargando llama-server...** (registro en vivo al final de la pagina)")
+        else:
+            st.markdown(f"**Sin servidor activo en :{port}**")
+            detalle.append(f"GGUF `{Path(gguf_cur).name if gguf_cur else '(sin GGUF)'}`")
+        checked = orchestrator.alive_checked_at(port)
+        if checked:
+            detalle.append(f"comprobado hace {int(time.time() - checked)} s")
+        if detalle:
+            st.caption(" · ".join(detalle))
+        if sinfo:
+            st.caption("Un servidor Strata se usa tal cual: la app no lo arranca ni lo para "
+                       "(lo gobierna su .bat o el icono del escritorio).")
+
+        with st.container(horizontal=True):
+            start_now = st.button("Arrancar llama-server", disabled=bool(sinfo), key="oq_start",
                                   help=("Hay un servidor Strata en este puerto: no se lanza llama-server encima"
                                         if sinfo else
-                                        "Levanta llama-server con el GGUF y el puerto guardados en la configuracion"))
-        with col_kill:
-            kill_all = st.button("Matar todos los procesos (liberar GPU)",
+                                        "Levanta llama-server con el GGUF y el puerto guardados (paso 3)"))
+            if st.button("Recomprobar", key="oq_recheck",
+                         help="Comprueba el puerto ya, sin esperar a la cache "
+                              f"({int(orchestrator.ALIVE_TTL)} s)"):
+                orchestrator.server_alive(port, force=True, exe_hint=l_cfg.get("server_exe", ""))
+                st.rerun()
+            kill_all = st.button("Liberar GPU", key="oq_kill",
                                  help="Termina TODOS los procesos llama.cpp del sistema, no solo los de "
-                                      "esta app. Requiere confirmacion")
-        if st.button("Recomprobar estado", key="oq_recheck",
-                     help="Fuerza la comprobacion del puerto sin esperar a la cache"):
-            orchestrator.server_alive(port, force=True, exe_hint=l_cfg.get("server_exe", ""))
-            st.rerun()
-
+                                      "esta app. Pide confirmacion")
     # ---- 2. Bateria y parametros de uso diario ----
     st.subheader("2. Bateria y parametros")
     batt = st.selectbox("Bateria", list(orchestrator.BATTERY_LABELS.keys()),

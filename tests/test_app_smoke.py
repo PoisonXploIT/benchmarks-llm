@@ -5,12 +5,18 @@ stdlib y sigue funcionando sin el entorno de la app).
 
     python -m unittest discover -s tests -v
 """
+import os
 import sys
 import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
+
+# La app lee los informes ficticios de examples/ y no los del vault: los tests salen igual en
+# cualquier maquina y no dependen de OQ_DATA_ROOT ni de config.json.
+os.environ["OQ_DATA_ROOT"] = str(REPO / "examples")
+os.environ.pop("BM_READONLY", None)
 
 try:
     import streamlit  # noqa: F401
@@ -34,6 +40,13 @@ class TestPages(unittest.TestCase):
                 fn()
             except Exception as e:  # noqa: BLE001
                 self.fail(f"{name} lanzo {type(e).__name__}: {e}")
+
+    def test_las_paginas_leen_los_ejemplos(self):
+        """Los datos salen de examples/: dos modelos ficticios, un servidor de censura, nada ignorado."""
+        import app
+        self.assertEqual(sorted(app.mdf["run"].unique()), ["Modelo-Ficticio-A", "Modelo-Ficticio-B"])
+        self.assertEqual(len(app.censura), 1)
+        self.assertFalse(app.ignored)
 
     def test_no_quedan_filtros_en_la_sidebar(self):
         """Los filtros de Multi-ambito deben ir inline, no en la sidebar."""

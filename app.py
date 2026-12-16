@@ -706,7 +706,8 @@ def page_guia():
             st.markdown(
                 "Por defecto solo se aceptan endpoints `https` que resuelven a direcciones "
                 "publicas (proteccion SSRF) y no se siguen redirecciones. Para un juez local "
-                "(Ollama en 127.0.0.1) pon `\"allow_local_cloud\": true` en `app/config.json`."
+                "(Ollama en 127.0.0.1) pon `\"allow_local_cloud\": [\"127.0.0.1:11434\"]` en "
+                "`app/config.json`: solo ese host:puerto. `true` tambien vale, para cualquier puerto local."
             )
         with st.container(border=True):
             st.markdown('<div class="bm-h2">Formatos que lee</div>', unsafe_allow_html=True)

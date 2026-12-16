@@ -832,20 +832,6 @@ def validate_cloud_url(base_url, allow_local=False):
     return validas
 
 
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Bloquea redirecciones: el destino se valida una sola vez, y una 302 hacia
-    una IP privada/servicio interno esquivaria esa validacion (SSRF)."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise OrchestratorError(
-            f"Redireccion bloqueada ({code}) hacia {newurl}: el endpoint del juez "
-            "no debe redirigir."
-        )
-
-
-_OPENER = urllib.request.build_opener(_NoRedirectHandler)
-
-
 class _ConexionHTTPFijada(http.client.HTTPConnection):
     """Conexion a una IP ya validada, sin volver a resolver el nombre (anti DNS rebinding).
     La cabecera Host sigue llevando el nombre original."""

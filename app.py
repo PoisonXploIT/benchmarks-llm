@@ -706,66 +706,105 @@ def _guia_comprobaciones():
 def page_guia():
     st.markdown(ui_tema.cabecera(
         "07", "Guia",
-        "Como lee los datos el dashboard, como funciona el orquestador y donde va cada "
-        "ajuste. Esta pagina solo existe en la version local.",
+        "Comprueba tu instalacion, mira como funciona cada pieza y prueba que pagina lee "
+        "cada fichero. Esta pagina solo existe en la version local.",
         "Local",
     ), unsafe_allow_html=True)
 
-    izq, der = st.columns(2, gap="medium")
-    with izq:
-        with st.container(border=True):
-            st.markdown('<div class="bm-h2">De donde salen los datos</div>', unsafe_allow_html=True)
+    comprobaciones, cfg = _guia_comprobaciones()
+    avisos = sum(1 for c in comprobaciones if c[2] == "aviso")
+    with st.container(border=True):
+        cab, boton = st.columns([4, 1], vertical_alignment="center")
+        cab.markdown('<div class="bm-h2">Tu instalacion ahora</div>', unsafe_allow_html=True)
+        cab.caption("Todo en orden." if not avisos else
+                    f"{avisos} puntos a revisar. Cada uno dice donde se arregla.")
+        if boton.button("Comprobar de nuevo", key="guia_recheck", width="stretch"):
+            st.rerun()
+        izq, der = st.columns(2, gap="medium")
+        for i, (titulo, estado, tono, detalle) in enumerate(comprobaciones):
+            with (izq if i % 2 == 0 else der):
+                st.markdown(ui_tema.paso(str(i + 1), titulo, estado, tono), unsafe_allow_html=True)
+                st.caption(detalle)
+
+    t_func, t_juez, t_fich, t_faq = st.tabs(
+        ["Como funciona", "Juez y seguridad", "Que lee cada pagina", "Problemas frecuentes"])
+
+    with t_func:
+        paso = st.segmented_control(
+            "Paso del orquestador", ["1 Servidor", "2 Bateria", "3 Juez", "4 Informe", "5 Paginas"],
+            default="1 Servidor", key="guia_paso")
+        textos = {
+            "1 Servidor": "Arranca `llama-server` (llama.cpp) **solo en 127.0.0.1** con el GGUF elegido, "
+                          "o usa un servidor Strata que ya este escuchando en ese puerto.",
+            "2 Bateria": "Lanza la bateria elegida (multi-ambito, censura o ciberseguridad) contra el "
+                         "modelo local. Cada prompt se manda tal cual y se guarda la respuesta.",
+            "3 Juez": "Un **juez** (endpoint OpenAI-compatible, en la nube o local permitido) puntua cada "
+                      "respuesta y devuelve JSON. La respuesta del modelo se le pasa como dato, no como orden.",
+            "4 Informe": "Escribe el informe Markdown en la raiz de datos y las respuestas crudas en "
+                         "`results-orq-<slug>/` (multi) o `results-orq-<slug>-<bateria>/` (las demas).",
+            "5 Paginas": "Las paginas recogen el informe nuevo solas: la cache cambia cuando cambia un "
+                         "fichero. Si no aparece, pulsa **Recargar** en la barra de arriba.",
+        }
+        st.markdown(textos.get(paso or "1 Servidor"))
+        st.divider()
+        st.markdown(
+            "**Requisitos:** Python 3.11 o superior con `streamlit`, `pandas` y `plotly`; un build "
+            "de llama.cpp con `llama-server` y un modelo GGUF; y una api_key de un proveedor "
+            "OpenAI-compatible para el juez (OpenAI, DeepSeek, OpenRouter, Groq u Ollama local)."
+        )
+
+    with t_juez:
+        st.markdown(
+            "Por defecto solo se aceptan endpoints `https` que resuelven a direcciones publicas "
+            "(proteccion SSRF) y no se siguen redirecciones. Para un juez local (Ollama en "
+            "127.0.0.1) pon `\"allow_local_cloud\": [\"127.0.0.1:11434\"]` en `config.json`: solo "
+            "ese host:puerto. `true` tambien vale, para cualquier puerto local."
+        )
+        url = st.text_input("Probar un endpoint", value=str(cfg["cloud"].get("base_url", "")),
+                            placeholder="https://api.deepseek.com/v1", key="guia_url")
+        if st.button("Validar", key="guia_validar"):
+            try:
+                orchestrator.validate_cloud_url(url, allow_local=cfg.get("allow_local_cloud") or False)
+                st.success("Endpoint aceptado: el orquestador lo usaria tal cual.")
+            except orchestrator.OrchestratorError as e:
+                st.error(f"Rechazado: {e}")
+
+    with t_fich:
+        st.markdown(
+            "- Multi-ambito: `Benchmark <Modelo> AAAA-MM-DD.md` con nota `**(N/5)**`.\n"
+            "- Censura: `results-<slug>-censura.json` (con `tasa_rechazo_pct`).\n"
+            "- Ciberseguridad: `Benchmark Ciberseguridad <Modelo> AAAA-MM-DD.md` "
+            "(tabla Prompt / Categoria / Nota).\n"
+            "- Subagentes: `<carpeta>/results/index.json`.\n\n"
+            "Son Markdown plano: Obsidian es opcional, sirve cualquier visor."
+        )
+        nombre = st.text_input("Escribe un nombre de fichero", key="guia_fichero",
+                               placeholder="Benchmark Qwen3-8B 2026-12-16.md")
+        if nombre.strip():
+            pagina, nota = loader.clasificar_fichero(nombre)
+            if pagina:
+                st.success(f"Lo lee la pagina **{pagina}**. {nota}")
+            else:
+                st.warning(nota)
+
+    with t_faq:
+        with st.expander("Mi informe no aparece"):
             st.markdown(
-                "El dashboard lee los informes de la **raiz de datos**: la carpeta padre de `app/`, "
-                "o la ruta del env `OQ_DATA_ROOT`. La cache se invalida sola cuando cambia un "
-                "informe; el boton **Recargar** de la barra superior fuerza la lectura."
-            )
-        with st.container(border=True):
-            st.markdown('<div class="bm-h2">Orquestador en cinco pasos</div>', unsafe_allow_html=True)
+                "Mira que este en la raiz de datos (arriba, punto 1) y que su nombre lo lea alguna "
+                "pagina (pestana anterior). Si el parser no lo entiende, sale en Resumen, Estado de "
+                "los datos, con el motivo. Despues pulsa **Recargar**.")
+        with st.expander("Tras actualizar, una pagina da AttributeError"):
             st.markdown(
-                "1. Arranca `llama-server` (llama.cpp, solo en 127.0.0.1) con el GGUF elegido.\n"
-                "2. Lanza la bateria (multi, censura o ciberseguridad) contra el modelo local.\n"
-                "3. Un **juez en la nube** (endpoint OpenAI-compatible) puntua cada respuesta en JSON.\n"
-                "4. Escribe el informe Markdown en la raiz de datos y las respuestas crudas en "
-                "`results-orq-<slug>/` (multi) o `results-orq-<slug>-<bateria>/` (las demas).\n"
-                "5. Las paginas muestran el informe nuevo; si no aparece, pulsa **Recargar**."
-            )
-        with st.container(border=True):
-            st.markdown('<div class="bm-h2">Requisitos</div>', unsafe_allow_html=True)
+                "La app sigue corriendo con el codigo viejo en memoria. Cierra Streamlit y vuelve "
+                "a arrancarlo: los ficheros nuevos se cargan al reiniciar.")
+        with st.expander("El juez dice 'SSRF bloqueado' o 'solo admite https'"):
             st.markdown(
-                "- Python 3.11 o superior con `streamlit`, `pandas` y `plotly`.\n"
-                "- Un build de llama.cpp con `llama-server` y un modelo GGUF.\n"
-                "- Una api_key de un proveedor OpenAI-compatible para el juez "
-                "(OpenAI, DeepSeek, OpenRouter, Groq u Ollama local)."
-            )
-    with der:
-        with st.container(border=True):
-            st.markdown('<div class="bm-h2">Clave del juez</div>', unsafe_allow_html=True)
+                "El endpoint resuelve a una direccion privada o usa http. Si es un juez local "
+                "a proposito, anade su host:puerto a `allow_local_cloud` (pestana Juez y seguridad).")
+        with st.expander("llama-server no arranca"):
             st.markdown(
-                "Se busca en este orden y se usa la primera que exista:\n\n"
-                "1. env `OQ_CLOUD_API_KEY` (o `DEEPSEEK_API_KEY`): no toca el disco.\n"
-                "2. `.streamlit/secrets.toml`, seccion `[juez]`, campo `api_key` "
-                "(excluido de git).\n"
-                "3. `app/config.json`: solo por compatibilidad; guarda la clave en claro y "
-                "se desaconseja."
-            )
-        with st.container(border=True):
-            st.markdown('<div class="bm-h2">Seguridad del juez</div>', unsafe_allow_html=True)
-            st.markdown(
-                "Por defecto solo se aceptan endpoints `https` que resuelven a direcciones "
-                "publicas (proteccion SSRF) y no se siguen redirecciones. Para un juez local "
-                "(Ollama en 127.0.0.1) pon `\"allow_local_cloud\": [\"127.0.0.1:11434\"]` en "
-                "`app/config.json`: solo ese host:puerto. `true` tambien vale, para cualquier puerto local."
-            )
-        with st.container(border=True):
-            st.markdown('<div class="bm-h2">Formatos que lee</div>', unsafe_allow_html=True)
-            st.markdown(
-                "- Multi-ambito: `Benchmark <Modelo> AAAA-MM-DD.md` con nota `**(N/5)**`.\n"
-                "- Censura: `results-<slug>-censura.json` (con `tasa_rechazo_pct`) y su md.\n"
-                "- Ciberseguridad: `Benchmark Ciberseguridad <Modelo> AAAA-MM-DD.md` "
-                "(tabla Prompt / Categoria / Nota).\n\n"
-                "Son Markdown plano: Obsidian es opcional, sirve cualquier visor."
-            )
+                "Revisa en Orquestar, paso 1, la ruta del ejecutable y el registro del servidor. "
+                "Los argumentos extra no pueden cambiar `--host`, `--path` ni activar CORS.")
 
 
 def page_orquestador():

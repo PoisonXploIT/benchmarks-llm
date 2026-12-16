@@ -173,6 +173,16 @@ _CSS = Template("""
     .bm-chips { display: flex; flex-wrap: wrap; gap: 8px; }
     .bm-chip { padding: 4px 12px; border-radius: 99px; font-size: 0.82rem; background: var(--bm-track); color: var(--bm-ink2); }
     .bm-chip-aviso { background: color-mix(in srgb, var(--bm-e) 16%, transparent); color: var(--bm-e); }
+    .bm-paso { display: flex; align-items: center; gap: 12px; margin-bottom: 0.5rem; }
+    .bm-paso-num {
+        width: 28px; height: 28px; border-radius: 99px; flex: none; display: flex; align-items: center;
+        justify-content: center; font-size: 0.85rem; font-weight: 600; background: var(--bm-track);
+    }
+    .bm-paso-t { font-size: 1.06rem; font-weight: 600; flex: 1 1 auto; }
+    .bm-pill { padding: 2px 10px; border-radius: 99px; font-size: 0.78rem; background: var(--bm-track); color: var(--bm-ink2); }
+    .bm-paso-ok .bm-paso-num { background: var(--bm-accent); color: var(--bm-bg); }
+    .bm-paso-ok .bm-pill { background: color-mix(in srgb, var(--bm-c) 16%, transparent); color: var(--bm-c); }
+    .bm-paso-aviso .bm-pill { background: color-mix(in srgb, var(--bm-e) 16%, transparent); color: var(--bm-e); }
     .st-key-bm_barra {
         position: fixed; top: 0.6rem; right: 3.75rem; z-index: 999991; width: auto;
     }
@@ -302,6 +312,16 @@ def cabecera(num, titulo, texto, meta=""):
         f'<div class="bm-cabecera"><span class="bm-cap bm-num" style="color: var(--bm-accent)">'
         f'{escape(num)}</span><div class="bm-cabecera-txt"><div class="bm-h1-pag">{escape(titulo)}</div>'
         f'<p>{escape(texto)}</p></div><span class="bm-cap bm-num">{escape(meta)}</span></div>'
+    )
+
+
+def paso(num, titulo, estado="", tono="ok"):
+    """Cabecera de un paso del orquestador: numero, titulo y estado. tono en ok/aviso/neutro."""
+    clase = {"ok": " bm-paso-ok", "aviso": " bm-paso-aviso"}.get(tono, "")
+    pastilla = f'<span class="bm-pill">{escape(estado)}</span>' if estado else ""
+    return (
+        f'<div class="bm-paso{clase}"><span class="bm-paso-num bm-num">{escape(num)}</span>'
+        f'<span class="bm-paso-t">{escape(titulo)}</span>{pastilla}</div>'
     )
 
 

@@ -112,6 +112,19 @@ class TestArgs(unittest.TestCase):
         self.assertEqual(args[2:], ["-ngl", "999"])
 
 
+class TestExtraProhibidos(unittest.TestCase):
+    """extra_args no puede sacar llama-server de 127.0.0.1 ni abrirle CORS o ficheros."""
+
+    def test_rechaza_host_cors_y_path(self):
+        for malo in ("--host 0.0.0.0", "--host=0.0.0.0", "--cors-origins *", "--CORS", "--path C:\\x"):
+            with self.assertRaises(orchestrator.OrchestratorError, msg=malo):
+                orchestrator.check_extra_args(orchestrator.split_extra_args(malo))
+
+    def test_admite_opciones_normales(self):
+        orchestrator.check_extra_args(orchestrator.split_extra_args("-ngl 999 --flash-attn on --jinja"))
+        orchestrator.check_extra_args([])
+
+
 class TestBaterias(unittest.TestCase):
     def test_bateria_multi_from_markdown(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -5,7 +5,11 @@
 import sys
 import tempfile
 import unittest
-import urllib.request
+import http.server
+import json
+import os
+import threading
+from unittest import mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -72,19 +76,81 @@ class TestSSRF(unittest.TestCase):
             with self.assertRaises(orchestrator.OrchestratorError):
                 orchestrator.validate_cloud_url(url)
 
-    def test_redirecciones_no_se_siguen(self):
-        handler = orchestrator._NoRedirectHandler()
-        req = urllib.request.Request("https://juez.example.com/v1/chat/completions")
-        with self.assertRaises(orchestrator.OrchestratorError):
-            handler.redirect_request(req, None, 302, "Found", {},
-                                     "http://127.0.0.1:8120/v1/chat/completions")
+    def test_validar_devuelve_las_ip(self):
+        self.assertEqual(orchestrator.validate_cloud_url("https://8.8.8.8/v1"), ["8.8.8.8"])
 
-    def test_opener_no_acepta_redirects_por_defecto(self):
-        redirects = [h for h in orchestrator._OPENER.handlers
-                     if isinstance(h, urllib.request.HTTPRedirectHandler)]
-        self.assertTrue(redirects)
-        self.assertTrue(all(isinstance(h, orchestrator._NoRedirectHandler)
-                            for h in redirects))
+
+class _JuezFalso(http.server.BaseHTTPRequestHandler):
+    """Juez de mentira en 127.0.0.1: contesta como un endpoint OpenAI o redirige."""
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path.startswith("/redirige"):
+            self.send_response(302)
+            self.send_header("Location", "http://127.0.0.1:1/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        texto = "hola " + self.headers["Host"]
+        cuerpo = json.dumps({"choices": [{"message": {"content": texto}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(cuerpo)))
+        self.end_headers()
+        self.wfile.write(cuerpo)
+
+    def log_message(self, *args):
+        pass
+
+
+class TestJuezIPFijada(unittest.TestCase):
+    """S2: el juez se llama por la IP que se valido, sin volver a resolver el nombre."""
+
+    def setUp(self):
+        self.srv = http.server.HTTPServer(("127.0.0.1", 0), _JuezFalso)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.puerto = self.srv.server_address[1]
+        self.env = mock.patch.dict(os.environ, {"OQ_CLOUD_API_KEY": "clave-de-prueba"})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        self.srv.shutdown()
+        self.srv.server_close()
+
+    def _cfg(self, ruta=""):
+        return {"cloud": {"base_url": f"http://127.0.0.1:{self.puerto}{ruta}",
+                          "model": "m", "api_key": ""},
+                "allow_local_cloud": [f"127.0.0.1:{self.puerto}"]}
+
+    def test_juez_local_responde_con_su_host(self):
+        r = orchestrator._cloud_call(self._cfg(), "s", "u", timeout=10)
+        self.assertEqual(r, f"hola 127.0.0.1:{self.puerto}")
+
+    def test_redireccion_del_juez_es_error(self):
+        with self.assertRaises(orchestrator.OrchestratorError):
+            orchestrator._cloud_call(self._cfg("/redirige/v1"), "s", "u", timeout=10)
+
+    def test_no_vuelve_a_resolver_el_nombre(self):
+        # DNS rebinding: la primera resolucion da una IP publica y la segunda daria loopback.
+        respuestas = [[(2, 1, 6, "", ("93.184.216.34", 0))],
+                      [(2, 1, 6, "", ("127.0.0.1", 0))]]
+        conectado = []
+
+        def resolver(*args, **kwargs):
+            return respuestas.pop(0)
+
+        def conectar(direccion, *args, **kwargs):
+            conectado.append(direccion)
+            raise OSError("sin red en el test")
+
+        cfg = {"cloud": {"base_url": "https://juez.example.com/v1", "model": "m", "api_key": ""}}
+        with mock.patch.object(orchestrator.socket, "getaddrinfo", resolver), \
+                mock.patch.object(orchestrator.socket, "create_connection", conectar):
+            with self.assertRaises(OSError):
+                orchestrator._cloud_call(cfg, "s", "u", timeout=5)
+        self.assertEqual(conectado, [("93.184.216.34", 443)])
+        self.assertEqual(len(respuestas), 1)
 
 
 class TestEscritura(unittest.TestCase):

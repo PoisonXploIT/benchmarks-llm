@@ -2,6 +2,11 @@
 address = "127.0.0.1"
 headless = true
 port = 8501
+# Seguridad (S8 del plan): proteccion XSRF y CORS activas (ya lo son por defecto; asi
+# nadie las apaga sin verlo) y subidas limitadas a 1 MB, porque la app no sube ficheros.
+enableXsrfProtection = true
+enableCORS = true
+maxUploadSize = 1
 
 [browser]
 gatherUsageStats = false

@@ -9,6 +9,8 @@ import collections
 import http.client
 import ipaddress
 import json
+import logging
+import logging.handlers
 import os
 import re
 import shlex
@@ -26,6 +28,27 @@ from pathlib import Path
 from paths import APP_DIR, ROOT
 
 CONFIG_PATH = APP_DIR / "config.json"
+LOG_PATH = APP_DIR / "orquestador.log"
+
+
+def crear_registro(ruta, nombre="benchmarks.orquestador"):
+    """Logger con fichero rotativo (1 MB, 3 copias). No crea el fichero hasta el primer
+    mensaje. Si ya tiene manejador lo devuelve tal cual: llamarla dos veces no duplica."""
+    lg = logging.getLogger(nombre)
+    if not lg.handlers:
+        h = logging.handlers.RotatingFileHandler(
+            ruta, maxBytes=1_000_000, backupCount=3, encoding="utf-8", delay=True)
+        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        lg.addHandler(h)
+        lg.setLevel(logging.INFO)
+        lg.propagate = False
+    return lg
+
+
+def registro():
+    """Registro del orquestador en app/orquestador.log. run.log se vacia en cada bateria;
+    este se conserva entre baterias y rota solo."""
+    return crear_registro(LOG_PATH)
 
 DEFAULT_CONFIG = {
     "cloud": {"base_url": "", "model": "", "api_key": ""},

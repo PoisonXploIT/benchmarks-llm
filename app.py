@@ -540,73 +540,111 @@ def page_cibersec():
 
 
 def page_subag():
-    st.title("Subagentes")
     if not subagentes:
-        st.info("Sin datos de subagentes.")
+        st.markdown(ui_tema.cabecera("04", "Subagentes", "Sin datos de subagentes."),
+                    unsafe_allow_html=True)
         return
-
     sdf = pd.DataFrame(subagentes)
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Runs", len(sdf))
-    c2.metric("Errores", int((sdf["exitCode"] != 0).sum()) if "exitCode" in sdf else 0)
-    c3.metric("Modelos", sdf["model"].nunique() if "model" in sdf else 0)
+    for col, defecto in (("model", "?"), ("exitCode", 0), ("durationSec", 0),
+                         ("stopReason", "stop"), ("toolCalls", 0)):
+        if col not in sdf.columns:
+            sdf[col] = defecto
+    # Bien = sale con exit 0 Y se para de forma normal ("stop"): hay runs con exit 0
+    # que terminan en "error" o "length" (cortados) y no deben contar como buenos.
+    sdf["ok"] = (sdf["exitCode"] == 0) & (sdf["stopReason"].astype(str) == "stop")
+    st.markdown(ui_tema.cabecera(
+        "04", "Subagentes",
+        "Cada run lanza un agente con una skill sobre una prueba: cuenta si termina bien "
+        "(exit 0 y parada normal), cuanto tarda y por que se para.",
+        f"{len(sdf)} runs · {sdf['model'].nunique()} modelos",
+    ), unsafe_allow_html=True)
 
-    st.subheader("Resultados por modelo")
-    if {"model", "exitCode"}.issubset(sdf.columns):
-        agg = sdf.groupby("model").agg(
-            runs=("exitCode", "size"),
-            exit0=("exitCode", lambda x: (x == 0).sum()),
-            media_seg=("durationSec", "mean"),
-        ).reset_index()
-        agg["ok_pct"] = agg["exit0"] / agg["runs"] * 100
-        agg = agg.sort_values("ok_pct", ascending=False)
-        st.dataframe(agg, hide_index=True, width="stretch")
+    dur = pd.to_numeric(sdf["durationSec"], errors="coerce")
+    st.markdown(ui_tema.kpis([
+        (len(sdf), "Runs"),
+        (ui_tema.pct(sdf["ok"].mean() * 100), "Terminan bien"),
+        (sdf["model"].nunique(), "Modelos"),
+        (f"{dur.median():.0f}" if dur.notna().any() else "-", "Mediana", " s"),
+        (int(pd.to_numeric(sdf["toolCalls"], errors="coerce").fillna(0).sum()), "Llamadas a herramientas"),
+    ]), unsafe_allow_html=True)
 
-    if "stopReason" in sdf.columns:
-        sr = sdf["stopReason"].value_counts().reset_index()
-        sr.columns = ["stopReason", "N"]
-        fig = px.bar(sr, x="stopReason", y="N", title="Distribución de stopReason")
-        st.plotly_chart(fig, width="stretch")
-        st.caption("Lectura alternativa: tabla de recuentos por motivo de parada "
-                  "(" + ", ".join(f"{r.stopReason}={r.N}" for r in sr.itertuples()) + ").")
+    agg = (sdf.groupby("model").agg(runs=("ok", "size"), ok=("ok", "sum"))
+              .reset_index())
+    agg["pct"] = agg["ok"] / agg["runs"] * 100
+    agg = agg.sort_values(["pct", "runs"], ascending=False)
+    izq, der = st.columns([3, 2], gap="medium")
+    with izq:
+        st.markdown(ui_tema.panel_ranking(
+            "Runs que terminan bien por modelo", "% exit 0 y stop · n runs",
+            [(r.model, r.pct, r.runs) for r in agg.itertuples()],
+        ), unsafe_allow_html=True)
+    with der:
+        motivos = sdf["stopReason"].fillna("?").astype(str).value_counts()
+        st.markdown(ui_tema.panel_estado("Motivos de parada", [
+            ("ok" if m == "stop" else "aviso", f"{m}: {n} runs") for m, n in motivos.items()
+        ]), unsafe_allow_html=True)
 
-    st.subheader("Detalle de runs")
-    cols = [c for c in ["benchmark", "agent", "model", "test", "domain",
-                        "durationSec", "exitCode", "stopReason", "thinkingLength"] if c in sdf.columns]
-    st.dataframe(sdf[cols], hide_index=True, width="stretch")
+    with st.container(border=True):
+        st.markdown('<div class="bm-h2">Detalle de runs</div>', unsafe_allow_html=True)
+        modelos = ["todos"] + sorted(sdf["model"].astype(str).unique())
+        sel = st.selectbox("Modelo", modelos, key="sa_modelo")
+        vista = sdf if sel == "todos" else sdf[sdf["model"].astype(str) == sel]
+        cols = [c for c in ["benchmark", "agent", "model", "test", "title", "domain", "durationSec",
+                            "exitCode", "stopReason", "toolCalls", "thinkingLength"] if c in vista.columns]
+        st.dataframe(vista[cols], hide_index=True, width="stretch")
 
 
 def page_scripts():
-    st.title("Scripts de benchmark")
     if not scripts:
-        st.info("Sin scripts encontrados.")
+        st.markdown(ui_tema.cabecera("05", "Scripts", "Sin scripts encontrados."),
+                    unsafe_allow_html=True)
         return
     if isinstance(scripts, dict):  # snapshot publico: solo el resumen agregado (sanitizer)
-        c1, c2 = st.columns(2)
-        c1.metric("Scripts", scripts.get("total", 0))
-        c2.metric("Lineas totales", scripts.get("lineas_totales", 0))
-        st.dataframe(pd.DataFrame(sorted(scripts.get("por_lenguaje", {}).items()),
-                                  columns=["Lengua", "Scripts"]),
-                     hide_index=True, width="stretch")
-        st.caption("Version publica: el codigo y las rutas de los scripts no se publican.")
+        total = scripts.get("total", 0)
+        por_lengua = scripts.get("por_lenguaje", {})
+        st.markdown(ui_tema.cabecera(
+            "05", "Scripts",
+            "Los scripts que lanzan y puntuan las baterias. En la version publica el codigo y "
+            "las rutas no se publican: solo el recuento.",
+            f"{total} scripts",
+        ), unsafe_allow_html=True)
+        st.markdown(ui_tema.kpis([
+            (total, "Scripts"),
+            (scripts.get("lineas_totales", 0), "Lineas totales"),
+            (len(por_lengua), "Lenguajes"),
+        ]), unsafe_allow_html=True)
+        filas = sorted(((k, v / max(total, 1) * 100, v) for k, v in por_lengua.items()),
+                       key=lambda f: -f[2])
+        st.markdown(ui_tema.panel_ranking("Por lenguaje", "% de los scripts · n", filas),
+                    unsafe_allow_html=True)
         return
 
+    st.markdown(ui_tema.cabecera(
+        "05", "Scripts",
+        "Los scripts que lanzan y puntuan las baterias, leidos de la raiz de datos. Elige uno "
+        "para ver su codigo o descargarlo.",
+        f"{len(scripts)} scripts",
+    ), unsafe_allow_html=True)
     df = pd.DataFrame([{
         "Familia": s["family"], "Script": s["name"], "Lengua": s["language"],
         "Lineas": s["lines"], "KB": round(s["bytes"] / 1024, 1),
         "Modelo": s["model"],
     } for s in scripts])
-    st.dataframe(df, hide_index=True, width="stretch")
+    st.markdown(ui_tema.kpis([
+        (len(df), "Scripts"),
+        (int(df["Lineas"].sum()), "Lineas totales"),
+        (df["Familia"].nunique(), "Familias"),
+        (df["Lengua"].nunique(), "Lenguajes"),
+    ]), unsafe_allow_html=True)
+    with st.container(border=True):
+        st.markdown('<div class="bm-h2">Todos los scripts</div>', unsafe_allow_html=True)
+        st.dataframe(df, hide_index=True, width="stretch")
 
     labels = [f"{s['family']} :: {s['name']}" for s in scripts]
     sel = st.selectbox("Script", labels)
     s = next(x for x in scripts if f"{x['family']} :: {x['name']}" == sel)
 
-    c1, c2 = st.columns(2)
-    c1.metric("Lineas", s["lines"])
-    c2.metric("Tamaño (KB)", round(s["bytes"] / 1024, 1))
-
-    bits = [f"Ruta: `{s['path']}`"]
+    bits = [f"{s['lines']} lineas · {round(s['bytes'] / 1024, 1)} KB", f"Ruta: `{s['path']}`"]
     if s["desc"]:
         bits.append(f"Nota: {s['desc']}")
     if s["api"]:

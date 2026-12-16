@@ -174,6 +174,17 @@ def split_extra_args(s: str) -> list:
     return out
 
 
+def check_extra_args(args):
+    """extra_args no puede abrir llama-server a la red (--host), a otras webs (--cors...) ni
+    servir ficheros locales (--path). Lanza OrchestratorError si aparece alguna (tambien con =valor)."""
+    for a in args:
+        nombre = str(a).split("=", 1)[0].lower()
+        if nombre in ("--host", "--path") or nombre.startswith("--cors"):
+            raise OrchestratorError(
+                f"extra_args no admite {nombre}: llama-server se queda en 127.0.0.1, sin CORS "
+                "y sin servir ficheros. Quitalo en Orquestar, paso 3.")
+
+
 class LlamaServer:
     def __init__(self, cfg, log):
         self.log = log
@@ -234,6 +245,7 @@ class LlamaServer:
             if port_in_use(self.port):
                 raise OrchestratorError(
                     f"El puerto {self.port} sigue en uso; liberalo o cambia el puerto en la configuracion.")
+        check_extra_args(self.extra)
         cmd = [self.exe, "-m", self.gguf, "--host", "127.0.0.1",
                "--port", str(self.port), "--ctx-size", str(self.ctx)] + self.extra
         shown = " ".join(f'"{c}"' if " " in c else c for c in cmd)

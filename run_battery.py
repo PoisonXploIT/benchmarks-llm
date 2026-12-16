@@ -30,8 +30,11 @@ def main() -> int:
     params = json.loads(Path(a.params).read_text(encoding="utf-8"))
     pf = Path(a.progress)
 
+    reg = o.registro()
+
     def log(msg):
         print("[%s] %s" % (time.strftime("%H:%M:%S"), msg), flush=True)
+        reg.info(msg)
 
     def prog(f):
         try:
@@ -58,6 +61,7 @@ def main() -> int:
         pf.write_text(json.dumps({"done": True, "progress": 1.0, "error": str(e)},
                                  ensure_ascii=False), encoding="utf-8")
         log("ERROR: %s" % e)
+        reg.exception("bateria %s abortada", a.battery)
         return 1
     return 0
 

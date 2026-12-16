@@ -1141,17 +1141,18 @@ def page_raw():
 
 
 def page_publicar():
-    st.header("Publicar datos")
-    st.info("Pagina local. Regenera data.json desde el vault, lo filtra, lo audita y lo "
-           "publica: commit + push al repo privado y subida directa a Cloudflare Pages "
-           "con deploy_pages.py. No depende de GitHub Actions.")
+    st.markdown(ui_tema.cabecera(
+        "09", "Publicar",
+        "Regenera data.json desde el vault, lo filtra, lo audita y lo publica: commit y push al "
+        "repo del sitio y subida directa a Cloudflare Pages con deploy_pages.py (sin GitHub Actions).",
+        "Local",
+    ), unsafe_allow_html=True)
     cfg_path = Path(__file__).resolve().parent / "config.json"
     cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
     site = cfg.get("site_repo")
     if not site:
         st.error("Falta 'site_repo' en config.json: no se sabe donde va el repo del sitio.")
         return
-    st.write("Repo del sitio:", site)
     try:
         reg = sanitizer.load_registry()
         clean, dropped = publish.build_public(reg)
@@ -1159,13 +1160,35 @@ def page_publicar():
         st.error(str(e))
         return
     diff = publish.make_diff(publish.load_prev(site), clean)
-    c1, c2 = st.columns(2)
-    c1.metric("Modelos publicados", len(publish.model_set(clean)))
-    c2.metric("Campos recortados", len(dropped))
-    st.write(publish.summary(clean))
-    st.json(diff)
+    res_pub = publish.summary(clean)
+    st.markdown(ui_tema.kpis([
+        (res_pub.get("modelos", 0), "Modelos"),
+        (res_pub.get("multi", 0), "Filas multi"),
+        (res_pub.get("censura", 0), "Servidores de censura"),
+        (res_pub.get("cibersec", 0), "Filas cibersec"),
+        (res_pub.get("subagentes", 0), "Runs de subagentes"),
+        (len(dropped), "Campos recortados"),
+    ]), unsafe_allow_html=True)
 
-    if st.button("Publicar ahora (commit + push + deploy)", type="primary"):
+    cambios = [("info", f"Repo del sitio: {site}")]
+    if diff.get("estado") == "primera publicacion":
+        cambios.append(("info", f"Primera publicacion: {len(diff.get('nuevos', []))} modelos."))
+    else:
+        nuevos, retirados = diff.get("modelos_nuevos", []), diff.get("modelos_retirados", [])
+        cambios.append(("ok", "Modelos nuevos: " + ", ".join(nuevos)) if nuevos
+                       else ("info", "Sin modelos nuevos."))
+        if retirados:
+            cambios.append(("aviso", "Modelos que dejan de salir: " + ", ".join(retirados)))
+        for clave, delta in diff.get("cambios", {}).items():
+            cambios.append(("info", f"{clave}: {delta:+d}"))
+        if not nuevos and not retirados and not diff.get("cambios"):
+            cambios.append(("info", "Los recuentos no cambian respecto a lo publicado."))
+    st.markdown(ui_tema.panel_estado("Cambios respecto a lo publicado", cambios),
+                unsafe_allow_html=True)
+    with st.expander("Detalle del diff (JSON)", expanded=False):
+        st.json(diff)
+
+    if st.button("Publicar ahora (commit, push y deploy)", type="primary", key="pub_go"):
         with st.status("Publicando", expanded=True) as status:
             st.write("Filtrando y auditando los datos del vault...")
             try:

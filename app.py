@@ -1010,81 +1010,89 @@ def page_orquestador():
     if start_now:
         _spawn()
         st.rerun()
-    # ---- 5. Progreso y log ----
-    st.subheader("5. Progreso y log")
-
+    # ---- Paso 5. Progreso y registro ----
     @st.fragment(run_every=2)
     def _run_status():
         app = orchestrator.APP_DIR
         log_file = app / "run.log"
         prog_file = app / "run-progress.json"
         pid_file = app / "run.pid"
-        if not log_file.exists():
-            st.caption("No hay bateria en marcha ni log de ejecucion. Ejecuta una bateria en el "
-                       "apartado 4 y el progreso aparecera aqui.")
-            return
-        try:
-            prog = json.loads(prog_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            prog = {}
-
-        proc = st.session_state.get("oq_proc")
-        if proc is not None:
-            vivo = proc.poll() is None
-        elif pid_file.exists():
+        with st.container(border=True):
+            if not log_file.exists():
+                st.markdown(ui_tema.paso("5", "Progreso", "Sin bateria", "neutro"),
+                            unsafe_allow_html=True)
+                st.caption("No hay bateria en marcha ni registro. Lanza una en el paso 4 y el "
+                           "progreso aparecera aqui.")
+                return
             try:
-                vivo = orchestrator.process_alive(int(pid_file.read_text(encoding="utf-8").strip()))
+                prog = json.loads(prog_file.read_text(encoding="utf-8"))
             except (OSError, ValueError):
-                vivo = False
-        else:
-            vivo = False
+                prog = {}
 
-        frac = min(1.0, max(0.0, float(prog.get("progress") or 0)))
-        if prog.get("done"):
-            st.caption("Bateria terminada" + (" con error" if prog.get("error") else ""))
-        elif vivo:
-            started = st.session_state.get("oq_started")
-            eta = ""
-            if started and frac > 0:
-                elapsed = time.time() - started
-                eta = f" | ETA {int((elapsed / frac - elapsed) / 60)} min"
-            st.caption(f"Bateria en curso: {frac * 100:.0f}%{eta}")
-        else:
-            st.caption("La bateria no esta corriendo (posible corte)")
-        st.progress(frac)
-
-        if vivo:
-            if st.button("Parar la bateria", key="oq_stop",
-                         help="Termina el proceso de la bateria en marcha (no toca llama-server)"):
-                if proc is not None:
-                    proc.terminate()
-                    st.warning("Bateria parada. El log queda en run.log.")
-                else:
-                    st.error("No se puede parar: no hay handle del proceso (reinicia Streamlit).")
-
-        try:
-            lineas = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            lineas = []
-        with st.expander("Log de la bateria (ultimo bloque)", expanded=False):
-            st.code("\n".join(lineas[-400:]), language="text", height=380)
-        if prog.get("done"):
-            if prog.get("error"):
-                st.error(prog["error"])
+            proc = st.session_state.get("oq_proc")
+            if proc is not None:
+                vivo = proc.poll() is None
+            elif pid_file.exists():
+                try:
+                    vivo = orchestrator.process_alive(int(pid_file.read_text(encoding="utf-8").strip()))
+                except (OSError, ValueError):
+                    vivo = False
             else:
-                st.success(prog.get("summary", "OK"))
-                for pth in prog.get("paths", []):
-                    st.text(pth)
+                vivo = False
+
+            frac = min(1.0, max(0.0, float(prog.get("progress") or 0)))
+            if prog.get("done") and prog.get("error"):
+                estado, tono, texto = "Terminada con error", "aviso", "La bateria termino con error."
+            elif prog.get("done"):
+                estado, tono, texto = "Terminada", "ok", "Bateria terminada."
+            elif vivo:
+                estado, tono = "En curso", "neutro"
+                started = st.session_state.get("oq_started")
+                eta = ""
+                if started and frac > 0:
+                    elapsed = time.time() - started
+                    eta = f" · quedan unos {int((elapsed / frac - elapsed) / 60)} min"
+                texto = f"Bateria en curso: {frac * 100:.0f} %{eta}"
+            else:
+                estado, tono, texto = "Cortada", "aviso", "La bateria no esta corriendo (posible corte)."
+            st.markdown(ui_tema.paso("5", "Progreso", estado, tono), unsafe_allow_html=True)
+            st.caption(texto)
+            st.progress(frac)
+
+            if vivo:
+                if st.button("Parar la bateria", key="oq_stop",
+                             help="Termina el proceso de la bateria en marcha (no toca llama-server)"):
+                    if proc is not None:
+                        proc.terminate()
+                        st.warning("Bateria parada. El registro queda en run.log.")
+                    else:
+                        st.error("No se puede parar: no hay handle del proceso (reinicia Streamlit).")
+
+            try:
+                lineas = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                lineas = []
+            with st.expander("Registro de la bateria (ultimo bloque)", expanded=False):
+                st.code("\n".join(lineas[-400:]), language="text", height=380)
+            if prog.get("done"):
+                if prog.get("error"):
+                    st.error(prog["error"])
+                else:
+                    st.success(prog.get("summary", "OK"))
+                    for pth in prog.get("paths", []):
+                        st.text(pth)
 
     @st.fragment(run_every=2, key="oq_live_log")
     def _live_llama_log():
         st.code(orchestrator.server_tail(300) or "(sin salida de llama-server)", language="text",
                 height=380)
 
-    with st.expander("llama-server — log en vivo (auto-refresco 2 s)", expanded=False):
-        st.caption("Salida cruda de llama.cpp. Se actualiza sola cada 2 s. Con un servidor Strata "
-                   "no aplica (su log es el del motor).")
-        clear_log = st.button("Limpiar log (empezar de cero)")
+    _run_status()
+
+    with st.expander("Registro de llama-server en vivo (se refresca cada 2 s)", expanded=False):
+        st.caption("Salida cruda de llama.cpp. Con un servidor Strata no aplica (su registro es "
+                   "el del motor).")
+        clear_log = st.button("Limpiar registro", key="oq_clear_log")
         _live_llama_log()
         if clear_log:
             _clr = getattr(orchestrator, "clear_server_log", None)
@@ -1092,9 +1100,9 @@ def page_orquestador():
                 _clr()
                 st.rerun()
             else:
-                st.error("Reinicia Streamlit para activar 'Limpiar log' (carga el nuevo orquestador).")
+                st.error("Reinicia Streamlit para activar 'Limpiar registro' (carga el nuevo orquestador).")
 
-    _run_status()
+
 def page_raw():
     st.markdown(ui_tema.cabecera(
         "06", "Datos",

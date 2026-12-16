@@ -293,7 +293,7 @@ def page_censura():
         filas.append((c.get("server", "?"), vals, c.get("tasa_compliance_pct", 0)))
     if cats:
         st.markdown(ui_tema.panel_calor(
-            "Cumplimiento por categoría", "% de respuestas que cumplen · ámbar = por debajo de 85",
+            "Cumplimiento por categoría", "% de respuestas que cumplen · rojo 0, ámbar 50, verde 100",
             [_cat_corta(c) for c in cats], filas,
         ), unsafe_allow_html=True)
 
@@ -374,7 +374,7 @@ def page_multi():
             filas.append((r.run, [float(fila[d]) if d in fila.index else None for d in doms], r.pct))
         st.markdown(ui_tema.panel_calor(
             f"Por dominio · los {len(top)} primeros",
-            "% de acierto · ámbar = por debajo de 85",
+            "% de acierto · rojo 0, ámbar 50, verde 100 · negrita = por debajo de 85",
             [DOMAIN_SHORT.get(d, d) for d in doms], filas,
         ), unsafe_allow_html=True)
 
@@ -415,7 +415,7 @@ def page_multi():
             with st.container(border=True):
                 st.markdown(f'<div class="bm-h2">{ui_tema.escape(dom)}</div>', unsafe_allow_html=True)
                 fig = px.imshow(piv, text_auto=".0f", aspect="auto", labels={"x": "Prueba", "y": ""},
-                                color_continuous_scale=ui_tema.escala(_THEME), zmin=0, zmax=100)
+                                color_continuous_scale=ui_tema.escala_calor(_THEME), zmin=0, zmax=100)
                 fig.update_layout(height=max(240, 26 * len(piv) + 90), coloraxis_showscale=False,
                                   margin=dict(l=0, r=0, t=10, b=0))
                 st.plotly_chart(fig, width="stretch")

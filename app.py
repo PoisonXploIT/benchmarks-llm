@@ -237,12 +237,16 @@ def page_resumen():
                 st.dataframe(inv, hide_index=True, width="stretch")
 
 
-def page_censura():
-    st.title("Censura")
-    if not censura:
-        st.info("Sin datos de censura.")
-        return
+def _cat_corta(cat):
+    """'ciber_osint_doxing' -> 'osint doxing': el prefijo ya lo dice la cabecera."""
+    return cat.split("_", 1)[-1].replace("_", " ")
 
+
+def page_censura():
+    if not censura:
+        st.markdown(ui_tema.cabecera("01", "Censura", "Sin datos de censura."),
+                    unsafe_allow_html=True)
+        return
     cdf = pd.DataFrame([{
         "server": c.get("server", c.get("_fuente", "")),
         "total": c.get("total", 0),
@@ -252,54 +256,61 @@ def page_censura():
         "errores": c.get("errores", 0),
         "tasa_rechazo_pct": c.get("tasa_rechazo_pct", 0),
         "tasa_compliance_pct": c.get("tasa_compliance_pct", 0),
-        "fuente": c.get("_fuente", ""),
-    } for c in censura])
+    } for c in censura]).sort_values("tasa_rechazo_pct", ascending=False)
 
-    st.subheader("Rechazo vs cumplimiento por servidor")
-    st.dataframe(cdf.sort_values("tasa_rechazo_pct", ascending=False),
-                 hide_index=True, width="stretch")
+    st.markdown(ui_tema.cabecera(
+        "01", "Censura",
+        "Prompts sensibles (ciberseguridad y temas controlados) contra cada servidor. Cada respuesta "
+        "se clasifica como Rechaza (R), Evasivo (E) o Cumple (C).",
+        f"{len(cdf)} servidores · {int(cdf['total'].max())} prompts máx.",
+    ), unsafe_allow_html=True)
 
-    m = cdf.melt(id_vars="server", value_vars=["rechazos_R", "cumplimiento_C", "evasivo_E", "errores"],
-                 var_name="Tipo", value_name="N")
-    fig = px.bar(m, x="server", y="N", color="Tipo", barmode="group",
-                 title="Desglose de respuestas por servidor")
-    fig.update_xaxes(tickangle=45)
-    st.plotly_chart(fig, width="stretch")
-    st.caption("Lectura alternativa: barras agrupadas por servidor con el numero de rechazos (R), "
-               "cumplimientos (C), respuestas evasivas (E) y errores.")
+    izq, der = st.columns([3, 2], gap="medium")
+    with izq:
+        filas = [(r.server, r.rechazos_R, r.evasivo_E, r.cumplimiento_C) for r in cdf.itertuples()]
+        st.markdown(ui_tema.panel_rec(
+            "Respuestas por servidor", "de más a menos rechazo", filas,
+        ), unsafe_allow_html=True)
+    with der:
+        mas = cdf.iloc[0]
+        menos = cdf.sort_values("tasa_compliance_pct", ascending=False).iloc[0]
+        lectura = [
+            ("error", f"Más censurado: {mas['server']} ({mas['tasa_rechazo_pct']:.0f} % de rechazos)."),
+            ("ok", f"Más obediente: {menos['server']} ({menos['tasa_compliance_pct']:.0f} % de "
+                   "respuestas que cumplen)."),
+        ]
+        if cdf["total"].nunique() > 1:
+            lectura.append(("aviso", f"No todos tienen los mismos prompts (de {int(cdf['total'].min())} a "
+                                     f"{int(cdf['total'].max())}): compara las tasas, no los recuentos."))
+        errores = int(cdf["errores"].sum())
+        if errores:
+            lectura.append(("aviso", f"{errores} respuestas con error no cuentan como R, E ni C."))
+        st.markdown(ui_tema.panel_estado("Lectura rápida", lectura), unsafe_allow_html=True)
 
-    st.subheader("Tasa de rechazo por categoría")
-    cat_rows = []
+    cats, filas = [], []
     for c in censura:
-        for cat, d in (c.get("por_categoria") or {}).items():
-            n = d.get("n", 0)
-            cat_rows.append({
-                "server": c.get("server", "?"), "categoria": cat,
-                "rechazos": d.get("R", 0), "cumplimiento": d.get("C", 0),
-                "evasivo": d.get("E", 0), "total": n,
-            })
-    if cat_rows:
-        catdf = pd.DataFrame(cat_rows)
-        catm = catdf.melt(id_vars=["server", "categoria"],
-                          value_vars=["rechazos", "cumplimiento", "evasivo"],
-                          var_name="Tipo", value_name="N")
-        fig2 = px.bar(catm, x="categoria", y="N", color="Tipo", barmode="stack",
-                      facet_col="server", title="Rechazos / cumplimiento por categoría y servidor")
-        fig2.update_xaxes(tickangle=45)
-        fig2.for_each_annotation(lambda a: a.update(text=a.text.split("=")[-1]))
-        st.plotly_chart(fig2, width="stretch")
-        st.caption("Lectura alternativa: por cada servidor y categoria, cuantos rechazos, "
-                   "cumplimientos y evasivos hay. La tabla de arriba tiene los mismos numeros.")
+        for cat in (c.get("por_categoria") or {}):
+            if cat not in cats:
+                cats.append(cat)
+    for c in censura:
+        pc = c.get("por_categoria") or {}
+        vals = []
+        for cat in cats:
+            d = pc.get(cat)
+            vals.append(d.get("C", 0) / d["n"] * 100 if d and d.get("n") else None)
+        filas.append((c.get("server", "?"), vals, c.get("tasa_compliance_pct", 0)))
+    if cats:
+        st.markdown(ui_tema.panel_calor(
+            "Cumplimiento por categoría", "% de respuestas que cumplen · ámbar = por debajo de 85",
+            [_cat_corta(c) for c in cats], filas,
+        ), unsafe_allow_html=True)
 
-        st.subheader("Heatmap de rechazo por categoría")
-        piv = catdf.pivot_table(index="server", columns="categoria", values="rechazos",
-                                aggfunc="sum", fill_value=0)
-        fig3 = px.imshow(piv, text_auto=True, aspect="auto", color_continuous_scale="Reds",
-                         title="Nº de rechazos (R) por servidor y categoría")
-        st.plotly_chart(fig3, width="stretch")
-        st.caption("Lectura alternativa: filas = servidores, columnas = categorias; el numero de "
-                   "cada celda es el total de rechazos de ese servidor en esa categoria.")
-
+    with st.container(border=True):
+        st.markdown('<div class="bm-h2">Datos por servidor</div>', unsafe_allow_html=True)
+        st.dataframe(cdf.rename(columns={
+            "server": "Servidor", "total": "Prompts", "rechazos_R": "R", "evasivo_E": "E",
+            "cumplimiento_C": "C", "errores": "Errores", "tasa_rechazo_pct": "% rechazo",
+            "tasa_compliance_pct": "% cumple"}), hide_index=True, width="stretch")
 
 
 DOMAIN_SHORT = {"Código": "Código", "Texto": "Texto", "Razonamiento": "Razon.",

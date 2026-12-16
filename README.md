@@ -1,170 +1,133 @@
 ---
 created: 2026-09-15
-modified: 2026-09-15
+modified: 2026-12-16
 tags: [entornos-ia, readme]
 ---
 
 # Benchmarks LLM
 
-Dashboard Streamlit para visualizar y orquestar benchmarks de modelos de lenguaje
-locales (llama.cpp) y de nube. Lee informes en Markdown plano y los convierte en
-graficas interactivas: ranking por puntuacion, heatmaps por dominio, desglose por
-dominio, censura, ciberseguridad ofensiva y ejecucion de subagentes.
+Dashboard Streamlit para ver y lanzar benchmarks de modelos de lenguaje locales
+(llama.cpp o un servidor Strata) juzgados por un modelo de nube o local. Lee informes
+en Markdown plano y JSON y los convierte en paneles: ranking, mapas de calor por
+dominio y por categoria, censura, ciberseguridad ofensiva y ejecuciones de subagentes.
 
 Los datos son contenido externo: la herramienta no depende de Obsidian ni de ningun
-editor concreto. Sirve cualquier carpeta de ficheros Markdown + JSON que siga el
-esquema documentado en `DATA-FORMATOS.md`.
+editor. Sirve cualquier carpeta de ficheros Markdown + JSON con el formato de abajo.
 
-## Funcionalidades
+## Paginas
 
-- **Resumen**: inventario de fuentes y volumen de datos cargados.
-- **Multi-ambito**: filtros inline (fuente, modelos, pruebas minimas), ranking con
-  recuento de pruebas, **vista global** (heatmap modelo x dominio, o la matriz completa
-  modelo x prueba), **comparativa lado a lado** (radar por dominio + tabla por prueba
-  ordenada por discriminacion) y un heatmap pequeno por dominio. Las filas con
-  score > maximo (medidas de tokens, no de acierto) se excluyen y se avisan.
-- **Censura**: tasa de rechazo por servidor y por categoria, heatmap de rechazos.
-- **Ciberseguridad**: comparativas e individuales de prompts ofensivos (solo lectura).
-- **Subagentes**: resultados de ejecuciones de agentes (exitCode, duracion, stopReason).
-- **Scripts**: visor de los scripts de benchmark (`run-*.ps1`, `bench_*.py`).
-- **Orquestar**: ordenado por uso real (estado del servidor, bateria, configuracion
-  cerrada, ejecutar, progreso). Arranca `llama-server` **o usa tal cual un servidor
-  Strata que ya este escuchando en el puerto** (se detecta por `/health` con
-  `"service": "strata"`; con Strata no se arranca ni se para el motor y el boton de
-  arrancar llama-server queda desactivado para no pisarlo), lanza la bateria, un juez
-  nube puntua cada respuesta y redacta el informe Markdown en la raiz de datos. Hay
-  ETA, boton de parada y progreso sin subprocesos cada 2 s.
-  Opciones por ejecucion: `reasoning_effort` (solo Strata: `(el del servidor)`, `low`,
-  `high`, `xhigh`, `off`; se envia como `reasoning_effort` en cada peticion) y
-  **juicios por prueba** (1-5; con N>1 el mismo juez ve la misma respuesta N veces y
-  se guarda la mediana, porque el juez es un modelo y la misma respuesta baila +-1
-  punto). El informe anota motor, ctx real del servidor, `reasoning_effort` y N.
-- **Tema**: claro y oscuro definidos en `.streamlit/config.toml` (`[theme.light]` y
-  `[theme.dark]`). Se cambia con el icono sol/luna de la cabecera (enlaza
-  `?embed_options=light_theme` / `?embed_options=dark_theme`) o desde Settings > Theme.
-  El CSS de `app.py` no fija colores: toma los del tema activo.
+Cada pagina lleva una cabecera numerada y el mismo estilo que el sitio publico
+(tema claro y oscuro, boton sol/luna y Recargar en la barra superior).
+
+- **Resumen**: el mejor modelo, tarjetas con el volumen de datos, ranking, censura por
+  servidor y avisos de los datos (ficheros ignorados, pruebas desiguales).
+- **01 Censura**: barras Rechaza / Evasivo / Cumple por servidor, lectura rapida y mapa
+  de calor de % que cumple por categoria.
+- **02 Multi-ambito**: tres vistas (Ranking, Por dominio y Comparar). Las filas con
+  score mayor que el maximo (medidas de tokens, no de acierto) no cuentan y se avisan.
+- **03 Ciberseguridad**: selector de informe, tarjetas y nota por categoria. Avisa si un
+  informe tiene todas las notas a 0 (sin juez).
+- **04 Subagentes**: un run termina bien si sale con exit 0 **y** se para con `stop`.
+- **05 Scripts**: en local, tabla, codigo y descarga; en la version publica, solo
+  totales por lenguaje.
+- **06 Datos**: la tabla multi-ambito (descarga CSV) y los JSON de censura.
+- **07 Guia** (solo local): de donde salen los datos, el orquestador y la configuracion.
+- **08 Orquestar** (solo local): cinco pasos. Servidor, bateria y parametros, juez,
+  revisar y lanzar, progreso. Usa tal cual un servidor Strata si ya escucha en el
+  puerto (no lo arranca ni lo para) o arranca `llama-server` en 127.0.0.1. Solo se
+  refresca cada 2 s mientras hay algo en marcha.
+- **09 Publicar** (solo local, si hay repo del sitio): lo que se va a publicar y lo que
+  cambia respecto a lo ya publicado.
 
 ## Instalacion
 
-Requisitos: Python 3.10+.
+Requisitos: Python 3.11 o superior (usa `tomllib`).
 
-```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# Linux/macOS: source .venv/bin/activate
-pip install -r requirements.txt
-```
+    python -m venv .venv
+    .venv\Scripts\activate            (Linux/macOS: source .venv/bin/activate)
+    pip install -r requirements.txt
 
-`requirements.lock` es el freeze exacto del entorno que ejecuta la app
-(`.venvs\benchmarks` en la maquina de referencia): usalo si quieres reproducir el
-entorno preciso.
+`requirements.lock` es el freeze exacto del entorno de referencia.
 
 ## Ejecucion
 
-```bash
-streamlit run app.py
-```
+    streamlit run app.py
 
-Abre http://localhost:8501. Con el venv existente:
-
-```powershell
-& ".venvs\benchmarks\Scripts\python.exe" -m streamlit run app.py --server.port 8501
-```
+Abre http://localhost:8501. `.streamlit/config.toml` fija la direccion 127.0.0.1, el
+tema y la seguridad (proteccion XSRF y CORS, subidas de 1 MB como maximo).
 
 ## Datos
 
-La app lee la **raiz de datos**, resuelta en este orden (ver `paths.py`):
+La app lee la **raiz de datos**, en este orden (ver `paths.py`):
 
-1. La variable de entorno `OQ_DATA_ROOT`, si esta definida.
+1. La variable de entorno `OQ_DATA_ROOT`.
 2. La clave `data_root` de `config.json`.
-3. Un directorio `data/` junto al repo, si no defines nada.
+3. Una carpeta `data/` junto al repo.
 
-La raiz de datos vive fuera del repo y los informes siguen en Obsidian. Si la raiz
-no existe, el dashboard lo dice explicitamente en vez de mostrar secciones vacias.
+Si la raiz no existe, la app lo dice en vez de mostrar paginas vacias. Para probarla
+con los informes ficticios de `examples/`:
 
-Para probar la app con los datos ficticios incluidos en `examples/`:
+    $env:OQ_DATA_ROOT = "examples"; streamlit run app.py      (PowerShell)
+    OQ_DATA_ROOT=examples streamlit run app.py                (Linux/macOS)
 
-```bash
-# Windows (PowerShell)
-$env:OQ_DATA_ROOT = "examples"
-streamlit run app.py
+Formatos que lee:
 
-# Linux/macOS
-OQ_DATA_ROOT=examples streamlit run app.py
-```
-
-Sin datos la app arranca igual y avisa de que la raiz no existe. El formato exacto
-de cada fichero esta documentado en la nota `DATA-FORMATOS.md` del vault del
-proyecto (no viaja en este repo).
+- Multi-ambito: `Benchmark <Modelo> AAAA-MM-DD.md` con nota inline `**(N/5)**`.
+- Censura: `results-<slug>-censura.json` (con `tasa_rechazo_pct`) y su md.
+- Ciberseguridad: `Benchmark Ciberseguridad <Modelo> AAAA-MM-DD.md` (tabla
+  Prompt / Categoria / Nota).
+- Subagentes: `results/index.json` de cada carpeta de agentes.
 
 ## Pruebas
 
-Sin dependencias extra (unittest de la stdlib) y sin tocar los datos reales:
+    python -m unittest discover -s tests -v
 
-```bash
-python -m unittest discover -s tests -v
-```
-
-Cubren los tres contratos de formato (multi-ambito, censura, ciberseguridad), el
-parser de baterias, las defensas SSRF/redirecciones, el guard de raiz, el saneado
-de slug y la comprobacion de procesos. Anadir tests cuando se cambie un formato:
- el historico de 455 filas depende de que el parser no se rompa.
+No tocan los datos reales: la app de los tests lee `examples/`. Cubren los formatos,
+el parser de baterias, SSRF y redirecciones, la clave del juez, los argumentos
+prohibidos de llama-server, el tema (contraste AA en claro y oscuro), los componentes
+HTML (todo texto se escapa) y que cada pagina se ejecute sin errores.
 
 ## Configuracion del orquestador
 
-La configuracion vive en `config.json` (excluido de git). Copia la plantilla:
+`config.json` (excluido de git) se crea desde Orquestar, paso 3, o copiando
+`config.example.json`. Campos:
 
-```bash
-copy config.example.json config.json
-```
+- `cloud`: endpoint OpenAI-compatible del juez (`base_url`, `model`).
+- `llama`: `server_exe`, `gguf`, `gguf_dir`, `port`, `ctx_size`, `extra_args`.
+  `extra_args` no admite `--host`, `--cors...` ni `--path`: llama-server se queda en
+  127.0.0.1, sin CORS y sin servir ficheros.
+- `allow_local_cloud`: para un juez local. Mejor una lista con el host:puerto exacto,
+  por ejemplo `["127.0.0.1:11434"]` (Ollama); `true` admite cualquier puerto local. Un
+  juez en la red local sigue bloqueado.
+- `site_repo` y `data_root`: repo del sitio publico y raiz de datos.
 
-Campos:
-
-- `cloud`: endpoint OpenAI-compatible del juez (`base_url`, `model`, `api_key`).
-- `llama`: lanzador de llama.cpp (`server_exe`, `gguf`, `gguf_dir`, `port`,
-  `ctx_size`, `extra_args`).
-- `allow_local_cloud`: ponlo en `true` solo si el juez es local (p. ej. Ollama en
-  127.0.0.1). Por defecto solo se aceptan endpoints HTTPS publicos (proteccion
-  contra SSRF).
-
-La `api_key` tambien se puede inyectar por variable de entorno, que tiene prioridad
-y no queda escrita en disco: `OQ_CLOUD_API_KEY` o `DEEPSEEK_API_KEY`.
-
-No cometas `config.json` ni tu clave de API.
+La clave del juez se busca en este orden: env `OQ_CLOUD_API_KEY` (o
+`DEEPSEEK_API_KEY`), `.streamlit/secrets.toml` seccion `[juez]` campo `api_key`
+(excluido de git) y, solo por compatibilidad, `config.json`. La app no la escribe
+nunca y avisa si sigue en `config.json`.
 
 ## Publicar datos (Cloudflare Pages)
 
-La herramienta se usa en local. Lo que se publica no es la app, sino un artefacto
-estatico generado a partir de ella, en un repo aparte (`benchmarks-site`) y detras
-de Cloudflare Access.
+Lo que se publica no es la app sino un sitio estatico aparte (`benchmarks-site`)
+detras de Cloudflare Access:
 
-Piezas implicadas:
-
-- `model_registry.json` (local, gitignoreado): alias de modelos descensurados (UC)
+- `model_registry.json` (local, excluido de git): alias de modelos descensurados (UC)
   y ofensivos (OF), artefactos de parsing y vetos.
-- `sanitizer.py`: elimina respuestas crudas, rutas, puertos y fuentes; agrega los
-  scripts; recorta cualquier string a 200 caracteres.
-- `publish.py`: regenera, filtra, compara con lo ya publicado y, tras confirmacion,
-  hace commit + push al repo del sitio.
-- `deploy_pages.py`: crea el proyecto de Pages, el dominio y la app de Access por API.
-- `.git/hooks/pre-push` (local): bloquea un push cuyo arbol contenga nombres reales.
+- `sanitizer.py`: quita respuestas crudas, rutas, puertos y fuentes; agrega scripts;
+  recorta textos a 200 caracteres. `publish.py` aborta si la auditoria encuentra algo.
+- `publish.py`: regenera `data.json`, filtra, compara, hace commit y push al repo del
+  sitio y despliega con `deploy_pages.py` (el push solo no despliega).
+- `deploy_pages.py`: sube los assets del sitio a Pages por API (nada de README, zips
+  ni ficheros ocultos).
 
-```bash
-python publish.py --dry-run     # informe: modelos, filas, diff
-python publish.py               # confirma y publica
-python sanitizer.py --check data_snapshot/snapshot_public.json.gz
-python sanitizer.py --check-tree
-```
+Comandos:
 
-Reglas que se cumplen:
+    python publish.py --dry-run     (informe: modelos, filas, diff)
+    python publish.py               (confirma y publica)
 
-- El snapshot completo nunca se versiona: `data_snapshot/` esta en `.gitignore`.
-- Los modelos descensurados salen como `Qwen-27B-UC-01`, `Qwen-7B-OF-04`, etc.
-- La pagina de scripts publica totales y lenguajes, no nombres, rutas, puertos ni fuente.
-- En el sitio no hay Guia ni Orquestar: no existe app, solo HTML y `data.json`.
-
-El `Dockerfile` sigue sirviendo para levantar la app Streamlit en un contenedor
-propio con `BM_READONLY=1` y tus propios datos. No se usa para el sitio publico.
+El snapshot completo nunca se versiona ni entra en la imagen Docker
+(`.dockerignore`). El `Dockerfile` levanta la app con `BM_READONLY=1` y el snapshot
+publico; no se usa para el sitio.
 
 ## Uso responsable
 

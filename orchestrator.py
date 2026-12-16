@@ -817,15 +817,19 @@ def validate_cloud_url(base_url, allow_local=False):
         infos = socket.getaddrinfo(host, None)
     except Exception as e:
         raise OrchestratorError(f"No se pudo resolver {host}: {e}")
+    validas = []
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
         if getattr(ip, "ipv4_mapped", None):
             ip = ip.ipv4_mapped
-        if local_ok and ip.is_loopback:
-            continue
-        if not ip.is_global or ip.is_multicast:
+        if not (local_ok and ip.is_loopback) and (not ip.is_global or ip.is_multicast):
             raise OrchestratorError(
                 f"SSRF bloqueado: {host} resuelve a direccion no publica ({ip}).")
+        if str(ip) not in validas:
+            validas.append(str(ip))
+    # Se devuelven las IP ya validadas: _cloud_call se conecta a ellas y no vuelve a
+    # resolver el nombre (una segunda resolucion podria dar otra IP: DNS rebinding).
+    return validas
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -897,7 +901,7 @@ def _post_juez(url, ips, cuerpo, cabeceras, timeout):
 
 def _cloud_call(cfg, system, user, timeout=300):
     c = cfg["cloud"]
-    validate_cloud_url(c["base_url"], allow_local=cfg.get("allow_local_cloud") or False)
+    ips = validate_cloud_url(c["base_url"], allow_local=cfg.get("allow_local_cloud") or False)
     key = effective_api_key(cfg)
     if not key:
         raise OrchestratorError(
@@ -908,13 +912,9 @@ def _cloud_call(cfg, system, user, timeout=300):
     base = c["base_url"].rstrip("/")
     if not urllib.parse.urlparse(base).path.rstrip("/"):
         base += "/v1"
-    req = urllib.request.Request(
-        base + "/chat/completions",
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json",
-                 "Authorization": "Bearer " + key})
-    with _OPENER.open(req, timeout=timeout) as r:
-        data = json.load(r)
+    data = _post_juez(base + "/chat/completions", ips, json.dumps(payload).encode(),
+                      {"Content-Type": "application/json",
+                       "Authorization": "Bearer " + key}, timeout)
     content = data["choices"][0]["message"]["content"] or ""
     return content[:20000]
 

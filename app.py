@@ -1174,8 +1174,9 @@ pages = [
 # En el deploy publico no se exponen ni la Guia (explica el orquestador y la
 # configuracion local) ni el Orquestador (no hay GPU ni llama-server en Railway).
 if not READ_ONLY:
-    pages.insert(6, st.Page(page_guia, title="Guia", url_path="guia"))
-    pages.insert(7, st.Page(page_orquestador, title="Orquestar", url_path="orquestar"))
+    # Despues de Datos (06), para que el menu siga la numeracion de las cabeceras.
+    pages.insert(7, st.Page(page_guia, title="Guia", url_path="guia"))
+    pages.insert(8, st.Page(page_orquestador, title="Orquestar", url_path="orquestar"))
     if publish:
         pages.append(st.Page(page_publicar, title="Publicar", url_path="publicar"))
 

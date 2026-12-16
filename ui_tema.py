@@ -334,16 +334,20 @@ def paso(num, titulo, estado="", tono="ok"):
     )
 
 
+def color_calor(valor):
+    """Fondo de una celda de 0 a 100: rojo (0), ambar (50) y verde (100), con las variables
+    del tema, asi que vale en claro y en oscuro."""
+    v = max(0.0, min(float(valor), 100.0))
+    if v <= 50:
+        return f"color-mix(in srgb, var(--bm-calor-medio) {v * 2:.0f}%, var(--bm-calor-bajo))"
+    return f"color-mix(in srgb, var(--bm-calor-alto) {(v - 50) * 2:.0f}%, var(--bm-calor-medio))"
+
+
 def _celda(valor, umbral):
     if valor is None:
         return '<span class="bm-celda bm-celda-vacia">·</span>'
-    if valor < umbral:
-        return f'<span class="bm-celda bm-celda-baja">{valor:.0f}</span>'
-    fuerza = 10 + (min(valor, 100) - umbral) / max(100 - umbral, 1) * 35
-    return (
-        f'<span class="bm-celda" style="background: color-mix(in srgb, var(--bm-accent) '
-        f'{fuerza:.0f}%, transparent)">{valor:.0f}</span>'
-    )
+    clase = "bm-celda bm-celda-baja" if valor < umbral else "bm-celda"
+    return f'<span class="{clase}" style="background: {color_calor(valor)}">{valor:.0f}</span>'
 
 
 def panel_calor(titulo, nota, columnas, filas, umbral=85):
@@ -371,6 +375,12 @@ def chips(titulo, texto, items):
         for t, aviso in items
     ) + "</div>"
     return _panel(titulo, "", cuerpo)
+
+
+def escala_calor(tema):
+    """Escala de los mapas de calor de plotly (0 a 100): rojo, ambar y verde del tema."""
+    p = colores(tema)
+    return [[0.0, p["calor_bajo"]], [0.5, p["calor_medio"]], [1.0, p["calor_alto"]]]
 
 
 def escala(tema):
